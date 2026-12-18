@@ -1,0 +1,350 @@
+import type { DifficultyId } from '../config';
+import { SNAKE_PALETTES } from '../config';
+import type { MatchResult } from '../world/Simulation';
+import type { MatchRecordOutcome, SaveData, Settings, VisualQuality } from '../storage/SaveManager';
+
+export type ScreenName = 'menu' | 'pause' | 'gameover' | 'settings';
+
+export interface UIActions {
+  onPlay: () => void;
+  onSelectDifficulty: (difficulty: DifficultyId) => void;
+  onPauseClick: () => void;
+  onResume: () => void;
+  onRestart: () => void;
+  onOpenSettings: () => void;
+  onCloseSettings: () => void;
+  onReturnToMenu: () => void;
+  onRestartFromGameOver: () => void;
+  onSettingsChange: (patch: Partial<Settings>) => void;
+  onSelectSkin: (id: string) => void;
+  onUiSound: () => void;
+}
+
+const DIFFICULTY_HINTS: Record<DifficultyId, string> = {
+  easy: 'Relaxed rivals. Learn the ropes.',
+  normal: 'Balanced rivals. A fair fight.',
+  hard: 'Sharp, aggressive hunters. Stay alert.',
+};
+
+export interface HudState {
+  score: number;
+  length: number;
+  time: number;
+  boostFraction: number;
+  boosting: boolean;
+}
+
+export function formatTime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${r.toString().padStart(2, '0')}`;
+}
+
+function $<T extends HTMLElement>(id: string): T {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`Missing UI element #${id}`);
+  return node as T;
+}
+
+/** DOM based menus, HUD and overlays. Contains no gameplay logic. */
+export class UIManager {
+  readonly boostButton = $<HTMLButtonElement>('btn-boost');
+  readonly joystickBase = $<HTMLDivElement>('joystick-base');
+  readonly joystickKnob = $<HTMLDivElement>('joystick-knob');
+  readonly hud = $<HTMLDivElement>('hud');
+  readonly minimapWrap = $<HTMLDivElement>('minimap-wrap');
+  readonly minimapCanvas = $<HTMLCanvasElement>('minimap');
+
+  private readonly screens: Record<ScreenName, HTMLElement> = {
+    menu: $<HTMLElement>('screen-menu'),
+    pause: $<HTMLElement>('screen-pause'),
+    gameover: $<HTMLElement>('screen-gameover'),
+    settings: $<HTMLElement>('screen-settings'),
+  };
+  private readonly hudScore = $('hud-score');
+  private readonly hudLength = $('hud-length');
+  private readonly hudTime = $('hud-time');
+  private readonly boostFill = $('boost-fill');
+  private readonly boostMeter = $('boost-meter');
+  private readonly hudHint = $('hud-hint');
+  private readonly menuBest = $('menu-best');
+  private readonly skinsWrap = $('menu-skins');
+  private readonly difficultyHint = $('difficulty-hint');
+  private readonly toastEl = $('toast');
+
+  private readonly setSound = $<HTMLInputElement>('set-sound');
+  private readonly setVibration = $<HTMLInputElement>('set-vibration');
+  private readonly setMinimap = $<HTMLInputElement>('set-minimap');
+  private readonly setLeftHanded = $<HTMLInputElement>('set-lefthanded');
+  private readonly setSensitivity = $<HTMLInputElement>('set-sensitivity');
+  private readonly setSensValue = $('set-sens-value');
+  private readonly qualityBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.seg-btn'));
+  private readonly diffBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.diff-btn'));
+
+  private currentScreen: ScreenName | null = null;
+  private settingsReturn: ScreenName = 'menu';
+  private toastTimer = 0;
+  private hintTimer = 0;
+  private lastHud = { score: -1, length: -1, time: '', boost: -1, low: false, boosting: false };
+
+  constructor(private readonly actions: UIActions) {
+    this.bind();
+  }
+
+  private bind(): void {
+    const click = (el: HTMLElement, fn: () => void) => {
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        this.actions.onUiSound();
+        fn();
+      });
+    };
+    click($('btn-play'), () => this.actions.onPlay());
+    click($('btn-pause'), () => this.actions.onPauseClick());
+    click($('btn-resume'), () => this.actions.onResume());
+    click($('btn-restart'), () => this.actions.onRestart());
+    click($('btn-pause-settings'), () => this.actions.onOpenSettings());
+    click($('btn-pause-menu'), () => this.actions.onReturnToMenu());
+    click($('btn-again'), () => this.actions.onRestartFromGameOver());
+    click($('btn-go-menu'), () => this.actions.onReturnToMenu());
+    click($('btn-settings'), () => this.actions.onOpenSettings());
+    click($('btn-settings-back'), () => this.actions.onCloseSettings());
+
+    for (const btn of this.diffBtns) {
+      click(btn, () => {
+        const d = btn.dataset.difficulty as DifficultyId;
+        if (d) this.actions.onSelectDifficulty(d);
+      });
+    }
+
+    // Settings controls fire on change (no click sound needed).
+    this.setSound.addEventListener('change', () => this.actions.onSettingsChange({ soundOn: this.setSound.checked }));
+    this.setVibration.addEventListener('change', () =>
+      this.actions.onSettingsChange({ vibrationOn: this.setVibration.checked }),
+    );
+    this.setMinimap.addEventListener('change', () =>
+      this.actions.onSettingsChange({ showMinimap: this.setMinimap.checked }),
+    );
+    this.setLeftHanded.addEventListener('change', () =>
+      this.actions.onSettingsChange({ leftHanded: this.setLeftHanded.checked }),
+    );
+    this.setSensitivity.addEventListener('input', () => {
+      const value = Number(this.setSensitivity.value);
+      this.setSensValue.textContent = `${value.toFixed(2).replace(/0$/, '')}×`;
+      this.actions.onSettingsChange({ sensitivity: value });
+    });
+    for (const btn of this.qualityBtns) {
+      btn.addEventListener('click', () => {
+        this.actions.onUiSound();
+        const q = btn.dataset.quality as VisualQuality;
+        this.actions.onSettingsChange({ visualQuality: q });
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Screen management
+  // ---------------------------------------------------------------------------
+
+  showScreen(name: ScreenName | null): void {
+    for (const key of Object.keys(this.screens) as ScreenName[]) {
+      this.screens[key].classList.toggle('hidden', key !== name);
+    }
+    this.currentScreen = name;
+    this.screens.settings.classList.toggle('hidden', name !== 'settings');
+    document.body.classList.toggle('playing', name === null);
+  }
+
+  get screen(): ScreenName | null {
+    return this.currentScreen;
+  }
+
+  showMenu(data: SaveData): void {
+    this.showScreen('menu');
+    this.hud.classList.add('hidden');
+    this.refreshSaveView(data);
+  }
+
+  showSettings(from: ScreenName, settings: Settings): void {
+    this.settingsReturn = from;
+    this.showScreen('settings');
+    this.refreshSettingsView(settings);
+  }
+
+  closeSettings(settings: Settings): void {
+    this.refreshSettingsView(settings);
+    this.showScreen(this.settingsReturn);
+  }
+
+  showPause(): void {
+    this.showScreen('pause');
+  }
+
+  showGameOver(result: MatchResult, cause: string, outcome: MatchRecordOutcome): void {
+    this.showScreen('gameover');
+    this.hud.classList.add('hidden');
+    $('go-title').textContent = 'Eliminated';
+    $('go-reason').textContent = cause;
+    $('go-score').textContent = String(result.score);
+    $('go-length').textContent = String(result.maxLength);
+    $('go-time').textContent = formatTime(result.survivalTime);
+    $('go-kills').textContent = String(result.kills);
+    $('go-best').textContent = String(outcome.data.bestScore);
+    $('go-newbest').classList.toggle('hidden', !outcome.newBestScore);
+    const unlockEl = $('go-unlock');
+    if (outcome.unlockedSkins.length > 0) {
+      const names = outcome.unlockedSkins
+        .map((id) => SNAKE_PALETTES.find((p) => p.id === id)?.name ?? id)
+        .join(', ');
+      unlockEl.textContent = `New snake color unlocked: ${names}`;
+      unlockEl.classList.remove('hidden');
+    } else {
+      unlockEl.classList.add('hidden');
+    }
+  }
+
+  showGameHud(): void {
+    this.showScreen(null);
+    this.hud.classList.remove('hidden');
+    document.body.classList.add('playing');
+    this.lastHud = { score: -1, length: -1, time: '', boost: -1, low: false, boosting: false };
+  }
+
+  hideHud(): void {
+    this.hud.classList.add('hidden');
+    document.body.classList.remove('playing');
+  }
+
+  /** Update menu values (best score, difficulty, skins). */
+  refreshSaveView(data: SaveData): void {
+    this.menuBest.textContent = String(data.bestScore);
+    for (const btn of this.diffBtns) {
+      const selected = btn.dataset.difficulty === data.difficulty;
+      btn.classList.toggle('selected', selected);
+      btn.setAttribute('aria-checked', String(selected));
+    }
+    this.difficultyHint.textContent = DIFFICULTY_HINTS[data.difficulty];
+    this.renderSkins(data);
+    this.applySettings(data.settings);
+  }
+
+  private renderSkins(data: SaveData): void {
+    this.skinsWrap.replaceChildren();
+    for (const palette of SNAKE_PALETTES) {
+      const unlocked = data.unlockedSkins.includes(palette.id);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `skin-btn${palette.id === data.selectedSkin ? ' selected' : ''}${unlocked ? '' : ' locked'}`;
+      btn.dataset.skin = palette.id;
+      btn.setAttribute(
+        'aria-label',
+        unlocked ? `${palette.name} snake color` : `${palette.name} - locked until score ${palette.unlockScore}`,
+      );
+      btn.title = unlocked ? palette.name : `${palette.name} (reach score ${palette.unlockScore})`;
+      const swatch = document.createElement('span');
+      swatch.className = 'swatch';
+      swatch.style.background = `#${palette.body.toString(16).padStart(6, '0')}`;
+      btn.appendChild(swatch);
+      btn.addEventListener('click', () => {
+        this.actions.onUiSound();
+        if (!unlocked) {
+          this.showToast(`Reach a best score of ${palette.unlockScore} to unlock ${palette.name}`);
+          return;
+        }
+        this.actions.onSelectSkin(palette.id);
+      });
+      this.skinsWrap.appendChild(btn);
+    }
+  }
+
+  private refreshSettingsView(settings: Settings): void {
+    this.setSound.checked = settings.soundOn;
+    this.setVibration.checked = settings.vibrationOn;
+    this.setMinimap.checked = settings.showMinimap;
+    this.setLeftHanded.checked = settings.leftHanded;
+    this.setSensitivity.value = String(settings.sensitivity);
+    this.setSensValue.textContent = `${settings.sensitivity.toFixed(2).replace(/0$/, '')}×`;
+    for (const btn of this.qualityBtns) {
+      btn.classList.toggle('selected', btn.dataset.quality === settings.visualQuality);
+    }
+  }
+
+  /** Apply layout-affecting settings immediately. */
+  applySettings(settings: Settings): void {
+    document.body.classList.toggle('left-handed', settings.leftHanded);
+    this.minimapWrap.classList.toggle('hidden', !settings.showMinimap);
+  }
+
+  // ---------------------------------------------------------------------------
+  // HUD
+  // ---------------------------------------------------------------------------
+
+  updateHud(state: HudState): void {
+    const l = this.lastHud;
+    if (state.score !== l.score) {
+      this.hudScore.textContent = String(state.score);
+      l.score = state.score;
+    }
+    if (state.length !== l.length) {
+      this.hudLength.textContent = String(state.length);
+      l.length = state.length;
+    }
+    const timeText = formatTime(state.time);
+    if (timeText !== l.time) {
+      this.hudTime.textContent = timeText;
+      l.time = timeText;
+    }
+    const frac = Math.round(Math.max(0, Math.min(1, state.boostFraction)) * 100) / 100;
+    if (frac !== l.boost) {
+      this.boostFill.style.transform = `scaleX(${frac})`;
+      l.boost = frac;
+    }
+    const low = state.boostFraction < 0.25;
+    if (low !== l.low) {
+      this.boostFill.classList.toggle('low', low);
+      l.low = low;
+    }
+    if (state.boosting !== l.boosting) {
+      this.boostMeter.classList.toggle('boosting', state.boosting);
+      l.boosting = state.boosting;
+    }
+  }
+
+  showHint(text: string, durationMs = 4500): void {
+    this.hudHint.textContent = text;
+    this.hudHint.classList.add('show');
+    window.clearTimeout(this.hintTimer);
+    this.hintTimer = window.setTimeout(() => this.hudHint.classList.remove('show'), durationMs);
+  }
+
+  hideHint(): void {
+    window.clearTimeout(this.hintTimer);
+    this.hudHint.classList.remove('show');
+  }
+
+  showToast(text: string, actionLabel?: string, onAction?: () => void, durationMs = 5000): void {
+    this.toastEl.replaceChildren();
+    const span = document.createElement('span');
+    span.textContent = text;
+    this.toastEl.appendChild(span);
+    if (actionLabel && onAction) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = actionLabel;
+      btn.addEventListener('click', () => {
+        onAction();
+        this.hideToast();
+      });
+      this.toastEl.appendChild(btn);
+    }
+    this.toastEl.classList.remove('hidden');
+    window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => this.hideToast(), durationMs);
+  }
+
+  hideToast(): void {
+    window.clearTimeout(this.toastTimer);
+    this.toastEl.classList.add('hidden');
+  }
+}

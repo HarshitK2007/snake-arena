@@ -1,0 +1,294 @@
+import { expect, test } from '@playwright/test';
+import { getState, startGame, trackErrors, waitForCanvas, waitForState } from './helpers';
+
+test.describe('Desktop', () => {
+  test('startup: main menu renders, WebGL is active and there are no console errors', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await expect(page.locator('#screen-menu')).toBeVisible();
+    await expect(page.locator('.title')).toContainText('SNAKE');
+    await expect(page.locator('#btn-play')).toBeVisible();
+    await expect(page.locator('#menu-best')).toHaveText('0');
+    await expect(page.locator('.snake-preview .seg.head')).toBeVisible();
+    await expect(page.locator('.diff-btn.selected')).toHaveText('Normal');
+    // Boost button and HUD stay hidden outside gameplay.
+    await expect(page.locator('#btn-boost')).toBeHidden();
+    await expect(page.locator('#hud')).toBeHidden();
+
+    const state = await getState(page);
+    expect(state.renderer).toBe(2); // Phaser.WEBGL
+    const canvas = await page.locator('#game canvas').boundingBox();
+    expect(canvas!.width).toBeGreaterThan(1000);
+    await page.screenshot({ path: 'test-results/shots/desktop-menu.png' });
+    err.expectNoErrors();
+  });
+
+  test('difficulty selection is saved and restored after reload', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await page.locator('.diff-btn[data-difficulty="hard"]').click();
+    await expect(page.locator('.diff-btn[data-difficulty="hard"]')).toHaveClass(/selected/);
+    await expect(page.locator('#difficulty-hint')).toContainText('aggressive');
+    await page.reload();
+    await waitForCanvas(page);
+    await expect(page.locator('.diff-btn[data-difficulty="hard"]')).toHaveClass(/selected/);
+    await startGame(page);
+    expect((await getState(page)).difficulty).toBe('hard');
+    err.expectNoErrors();
+  });
+
+  test('starting a game creates the arena, player, 12 bots and food', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await startGame(page);
+    const s = await getState(page);
+    expect(s.alive).toBe(true);
+    expect(s.botCount).toBe(12);
+    expect(s.aliveBots).toBe(12);
+    expect(s.foodCount).toBeGreaterThan(500);
+    expect(s.length).toBeGreaterThanOrEqual(40);
+    await expect(page.locator('#hud')).toBeVisible();
+    await expect(page.locator('#btn-boost')).toBeVisible();
+    await expect(page.locator('#minimap')).toBeVisible();
+    // The HUD starts at 0 and tracks live values (food may be eaten right away).
+    const hudScore = await page.locator('#hud-score').textContent();
+    expect(Number(hudScore)).toBeGreaterThanOrEqual(0);
+    expect(Number(await page.locator('#hud-length').textContent())).toBeGreaterThanOrEqual(40);
+    expect(await page.locator('#hud-time').textContent()).toMatch(/^\d+:\d\d$/);
+    await page.waitForTimeout(1200);
+    // The snake keeps moving on its own.
+    const s2 = await getState(page);
+    expect(s2.simTime).toBeGreaterThan(s.simTime + 0.5);
+    expect(Math.hypot(s2.x - s.x, s2.y - s.y)).toBeGreaterThan(50);
+    await page.screenshot({ path: 'test-results/shots/desktop-gameplay.png' });
+    err.expectNoErrors();
+  });
+
+  test('WASD steering turns the snake in the pressed direction', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await startGame(page);
+
+    // W = up (-PI/2)
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(1100);
+    await page.keyboard.up('KeyW');
+    let s = await getState(page);
+    expect(Math.abs(Math.atan2(Math.sin(s.angle + Math.PI / 2), Math.cos(s.angle + Math.PI / 2)))).toBeLessThan(0.35);
+
+    // D = right (0)
+    await page.keyboard.down('KeyD');
+    await page.waitForTimeout(1100);
+    await page.keyboard.up('KeyD');
+    s = await getState(page);
+    expect(Math.abs(s.angle)).toBeLessThan(0.35);
+
+    // S = down (+PI/2)
+    await page.keyboard.down('KeyS');
+    await page.waitForTimeout(1200);
+    await page.keyboard.up('KeyS');
+    s = await getState(page);
+    expect(Math.abs(Math.atan2(Math.sin(s.angle - Math.PI / 2), Math.cos(s.angle - Math.PI / 2)))).toBeLessThan(0.4);
+
+    // A = left (PI)
+    await page.keyboard.down('KeyA');
+    await page.waitForTimeout(1400);
+    await page.keyboard.up('KeyA');
+    s = await getState(page);
+    expect(Math.abs(Math.abs(s.angle) - Math.PI)).toBeLessThan(0.45);
+    err.expectNoErrors();
+  });
+
+  test('arrow keys also steer', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await startGame(page);
+    await page.keyboard.down('ArrowUp');
+    await page.waitForTimeout(1100);
+    await page.keyboard.up('ArrowUp');
+    const s = await getState(page);
+    expect(Math.abs(s.angle + Math.PI / 2)).toBeLessThan(0.35);
+    err.expectNoErrors();
+  });
+
+  test('Space boosts, consumes length, drops food and releases cleanly', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await startGame(page);
+    const before = await getState(page);
+    await page.keyboard.down('Space');
+    await page.waitForTimeout(700);
+    const during = await getState(page);
+    expect(during.input.boost).toBe(true);
+    expect(during.boosting).toBe(true);
+    expect(during.length).toBeLessThan(before.length - 1);
+    // Boost indicator reflects remaining boost.
+    const transform = await page.locator('#boost-fill').evaluate((el) => (el as HTMLElement).style.transform);
+    expect(transform).toContain('scaleX');
+    await page.keyboard.up('Space');
+    await page.waitForTimeout(250);
+    const after = await getState(page);
+    expect(after.input.boost).toBe(false);
+    expect(after.boosting).toBe(false);
+    expect(after.length).toBeLessThan(during.length + 2);
+    err.expectNoErrors();
+  });
+
+  test('mouse steering follows the cursor', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await startGame(page);
+    await page.mouse.move(1100, 360);
+    await page.mouse.move(1120, 360);
+    await page.waitForTimeout(1200);
+    let s = await getState(page);
+    expect(Math.abs(s.angle)).toBeLessThan(0.35);
+    await page.mouse.move(640, 60);
+    await page.mouse.move(640, 50);
+    await page.waitForTimeout(1300);
+    s = await getState(page);
+    expect(Math.abs(s.angle + Math.PI / 2)).toBeLessThan(0.4);
+    err.expectNoErrors();
+  });
+
+  test('pause freezes the simulation; resume and the pause button work', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await startGame(page);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#screen-pause')).toBeVisible();
+    expect((await getState(page)).simState).toBe('paused');
+    const frozen = await getState(page);
+    await page.waitForTimeout(500);
+    const still = await getState(page);
+    expect(still.simTime).toBe(frozen.simTime);
+    expect(still.x).toBe(frozen.x);
+
+    await page.locator('#btn-resume').click();
+    await expect(page.locator('#screen-pause')).toBeHidden();
+    await page.waitForTimeout(400);
+    const resumed = await getState(page);
+    expect(resumed.simState).toBe('running');
+    expect(resumed.simTime).toBeGreaterThan(frozen.simTime + 0.2);
+
+    await page.locator('#btn-pause').click();
+    await expect(page.locator('#screen-pause')).toBeVisible();
+    await page.locator('#btn-pause-menu').click();
+    await expect(page.locator('#screen-menu')).toBeVisible();
+    expect((await getState(page)).screen).toBe('menu');
+    err.expectNoErrors();
+  });
+
+  test('game over screen shows results, saves the record and supports play again', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await startGame(page);
+    // Play for a moment, then give the run some score so a new record is possible
+    // and end the match.
+    await page.waitForTimeout(1200);
+    const killed = await page.evaluate(() => {
+      const api = (window as unknown as {
+        __snakeArena: {
+          sim: { player: { stats: { growthCollected: number; kills: number } }; playerScore: number };
+          killPlayer(): void;
+        };
+      }).__snakeArena;
+      api.sim.player.stats.growthCollected = 60;
+      api.sim.player.stats.kills = 2;
+      const score = api.sim.playerScore;
+      api.killPlayer();
+      return { score };
+    });
+    const beforeKill = { score: killed.score };
+    expect(beforeKill.score).toBeGreaterThanOrEqual(200);
+    await expect(page.locator('#screen-gameover')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('#go-score')).toHaveText(String(beforeKill.score));
+    await expect(page.locator('#go-kills')).toHaveText('2');
+    await expect(page.locator('#go-length')).not.toHaveText('0');
+    await expect(page.locator('#go-time')).not.toHaveText('0:00');
+    await expect(page.locator('#go-newbest')).toBeVisible();
+    expect(Number(await page.locator('#go-best').textContent())).toBeGreaterThanOrEqual(beforeKill.score);
+    await page.screenshot({ path: 'test-results/shots/desktop-gameover.png' });
+
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('snake-arena-save') || '{}'));
+    expect(saved.bestScore).toBeGreaterThanOrEqual(beforeKill.score);
+    expect(saved.totalMatches).toBe(1);
+    expect(saved.totalKills).toBe(2);
+    expect(saved.longestSnake).toBeGreaterThanOrEqual(40);
+
+    // Play again starts a clean match.
+    await page.locator('#btn-again').click();
+    await waitForState(page, (s) => s.simState === 'running' && s.screen === null);
+    const fresh = await getState(page);
+    expect(fresh.score).toBe(0);
+    expect(fresh.kills).toBe(0);
+    expect(fresh.alive).toBe(true);
+
+    // Menu shows the saved best score.
+    await page.keyboard.press('Escape');
+    await page.locator('#btn-pause-menu').click();
+    await expect(page.locator('#menu-best')).toHaveText(String(saved.bestScore));
+    err.expectNoErrors();
+  });
+
+  test('settings persist between sessions and apply immediately', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await page.locator('#btn-settings').click();
+    await expect(page.locator('#screen-settings')).toBeVisible();
+    await page.locator('#set-sound').uncheck();
+    await page.locator('#set-vibration').uncheck();
+    await page.locator('#set-minimap').uncheck();
+    await page.locator('#set-lefthanded').check();
+    await page.locator('#set-sensitivity').fill('1.4');
+    await page.locator('.seg-btn[data-quality="low"]').click();
+    await page.screenshot({ path: 'test-results/shots/desktop-settings.png' });
+    await page.locator('#btn-settings-back').click();
+    await expect(page.locator('#screen-menu')).toBeVisible();
+    await expect(page.locator('body')).toHaveClass(/left-handed/);
+
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('snake-arena-save') || '{}'));
+    expect(saved.settings).toMatchObject({
+      soundOn: false,
+      vibrationOn: false,
+      showMinimap: false,
+      leftHanded: true,
+      visualQuality: 'low',
+    });
+    expect(saved.settings.sensitivity).toBeCloseTo(1.4, 5);
+
+    await page.reload();
+    await waitForCanvas(page);
+    await expect(page.locator('body')).toHaveClass(/left-handed/);
+    await startGame(page);
+    await expect(page.locator('#minimap-wrap')).toBeHidden();
+    const boost = await page.locator('#btn-boost').boundingBox();
+    expect(boost!.x).toBeLessThan(640); // moved to the left side
+    err.expectNoErrors();
+  });
+
+  test('desktop keyboard input does not scroll the page', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await startGame(page);
+    await page.keyboard.down('Space');
+    await page.keyboard.down('KeyS');
+    await page.waitForTimeout(400);
+    await page.keyboard.up('Space');
+    await page.keyboard.up('KeyS');
+    const scroll = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
+    expect(scroll).toEqual({ x: 0, y: 0 });
+    err.expectNoErrors();
+  });
+});

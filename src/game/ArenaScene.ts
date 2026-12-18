@@ -1,0 +1,513 @@
+import Phaser from 'phaser';
+import type { GameConfig } from '../config';
+import { clamp, damp } from '../core/math';
+import type { PerfMonitor } from '../perf/PerfMonitor';
+import { MinimapRenderer } from '../render/MinimapRenderer';
+import type { TrailPoint } from '../snake/Snake';
+import type { VisualQuality } from '../storage/SaveManager';
+import type { HudState } from '../ui/UIManager';
+import type { Food } from '../world/FoodManager';
+import type { SimEvent, Simulation } from '../world/Simulation';
+import type { InputState } from '../input/InputManager';
+
+export interface SceneHost {
+  readonly sim: Simulation;
+  readonly config: GameConfig;
+  readonly perf: PerfMonitor;
+  readonly input: {
+    getState(): InputState;
+    setViewCenter(x: number, y: number): void;
+  };
+  readonly audio: {
+    play(name: string): void;
+    setBoosting(active: boolean): void;
+  };
+  getQuality(): VisualQuality;
+  getShowMinimap(): boolean;
+  setHud(state: HudState): void;
+  /** App-level reaction to simulation events (save, game over screen, audio...). */
+  handleEvent(ev: SimEvent): void;
+}
+
+interface Particle {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  color: number;
+}
+
+interface Ring {
+  x: number;
+  y: number;
+  life: number;
+  maxLife: number;
+  maxR: number;
+  color: number;
+  width: number;
+}
+
+const MAX_PARTICLES = 140;
+
+/**
+ * Phaser scene: fixed-timestep simulation driver + world renderer + camera.
+ * The simulation runs at 60 Hz regardless of the render frame rate; the
+ * accumulator is capped so a slow frame never causes a catch-up spiral.
+ */
+export class ArenaScene extends Phaser.Scene {
+  private gridGfx!: Phaser.GameObjects.Graphics;
+  private foodGfx!: Phaser.GameObjects.Graphics;
+  private snakeGfx!: Phaser.GameObjects.Graphics;
+  private fxGfx!: Phaser.GameObjects.Graphics;
+
+  private accumulator = 0;
+  private camX = 0;
+  private camY = 0;
+  private camInit = false;
+  private boostSoundOn = false;
+  private hudTimer = 0;
+  private minimapTimer = 0;
+  private boostFxTimer = 0;
+
+  private readonly particles: Particle[] = [];
+  private particleCursor = 0;
+  private readonly rings: Ring[] = [];
+  private readonly foodScratch: Food[] = [];
+  private readonly bodyX: number[] = [];
+  private readonly bodyY: number[] = [];
+  private readonly tmpPoint: TrailPoint = { x: 0, y: 0 };
+  private minimap: MinimapRenderer | null = null;
+
+  constructor(private readonly host: SceneHost) {
+    super({ key: 'ArenaScene' });
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      this.particles.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1, size: 2, color: 0xffffff });
+    }
+  }
+
+  create(): void {
+    const cfg = this.host.config;
+    const cam = this.cameras.main;
+    cam.setBackgroundColor('#0b1220');
+    cam.setBounds(0, 0, cfg.world.width, cfg.world.height);
+
+    this.gridGfx = this.add.graphics().setDepth(0);
+    this.foodGfx = this.add.graphics().setDepth(1);
+    this.snakeGfx = this.add.graphics().setDepth(2);
+    this.fxGfx = this.add.graphics().setDepth(3);
+    this.drawGrid();
+
+    this.minimap = new MinimapRenderer(
+      document.getElementById('minimap') as HTMLCanvasElement,
+      cfg.minimap.radius,
+    );
+
+    this.scale.on('resize', this.onResize, this);
+    this.events.once('shutdown', () => this.scale.off('resize', this.onResize, this));
+    this.onResize();
+    this.onMatchStarted();
+  }
+
+  private onResize = (): void => {
+    this.updateViewCenter();
+  };
+
+  private updateViewCenter(): void {
+    this.host.input.setViewCenter(window.innerWidth / 2, window.innerHeight / 2);
+  }
+
+  /** Call when a new match begins: reset camera, timers and effects. */
+  onMatchStarted(): void {
+    const sim = this.host.sim;
+    this.accumulator = 0;
+    this.camInit = false;
+    this.camX = sim.player.x;
+    this.camY = sim.player.y;
+    this.boostSoundOn = false;
+    this.hudTimer = 0;
+    this.minimapTimer = 0;
+    for (const p of this.particles) p.active = false;
+    this.rings.length = 0;
+    if (this.fxGfx) this.fxGfx.clear();
+  }
+
+  private drawGrid(): void {
+    const cfg = this.host.config;
+    const g = this.gridGfx;
+    const W = cfg.world.width;
+    const H = cfg.world.height;
+    const cell = cfg.world.gridSize;
+    g.clear();
+    // Subtle cell grid.
+    g.lineStyle(1, 0x1b2942, 1);
+    for (let x = cell; x < W; x += cell) g.lineBetween(x, 0, x, H);
+    for (let y = cell; y < H; y += cell) g.lineBetween(0, y, W, y);
+    // Stronger lines every 5 cells.
+    g.lineStyle(1.5, 0x233650, 1);
+    for (let x = cell * 5; x < W; x += cell * 5) g.lineBetween(x, 0, x, H);
+    for (let y = cell * 5; y < H; y += cell * 5) g.lineBetween(0, y, W, y);
+    // Arena boundary: a clear danger line.
+    g.lineStyle(10, 0xef4444, 0.28);
+    g.strokeRect(5, 5, W - 10, H - 10);
+    g.lineStyle(3, 0xf87171, 0.9);
+    g.strokeRect(1.5, 1.5, W - 3, H - 3);
+  }
+
+  override update(time: number, delta: number): void {
+    const host = this.host;
+    const sim = host.sim;
+    const cfg = host.config;
+    const dtRaw = Math.min(delta, 250) / 1000;
+    let simMs = 0;
+
+    if (sim.state === 'running') {
+      const inputState = host.input.getState();
+      sim.setPlayerInput(inputState.angle, inputState.boost);
+
+      this.accumulator = Math.min(this.accumulator + dtRaw, cfg.sim.maxFrameTime);
+      const step = 1 / cfg.sim.hz;
+      const t0 = performance.now();
+      let steps = 0;
+      while (this.accumulator >= step && steps < cfg.sim.maxUpdatesPerFrame) {
+        sim.update(step);
+        this.accumulator -= step;
+        steps++;
+        this.processEvents();
+      }
+      simMs = performance.now() - t0;
+      if (this.accumulator > step) this.accumulator = 0; // never build a backlog
+
+      // Boost audio feedback
+      const boostingNow = sim.player.alive && sim.player.boosting;
+      if (boostingNow !== this.boostSoundOn) {
+        this.boostSoundOn = boostingNow;
+        host.audio.setBoosting(boostingNow);
+      }
+      if (boostingNow && host.getQuality() !== 'low') {
+        this.boostFxTimer -= dtRaw;
+        if (this.boostFxTimer <= 0) {
+          this.boostFxTimer = 0.045;
+          this.emitBoostParticle();
+        }
+      }
+    } else {
+      this.accumulator = 0;
+      if (this.boostSoundOn) {
+        this.boostSoundOn = false;
+        host.audio.setBoosting(false);
+      }
+      // Consume events that were queued outside the step loop (e.g. debug kills).
+      if (sim.events.length > 0) this.processEvents();
+    }
+
+    this.renderWorld(time, dtRaw);
+    this.updateHud(dtRaw);
+    this.updateCameraAndZoom();
+
+    this.host.perf.frame(time, delta, simMs);
+    const sample = this.host.perf.sample;
+    let alive = 0;
+    for (const s of sim.snakes) if (s.alive) alive++;
+    let activeParticles = 0;
+    for (const p of this.particles) if (p.active) activeParticles++;
+    sample.activeSnakes = alive;
+    sample.activeFood = sim.food.count;
+    sample.particles = activeParticles;
+    this.host.perf.render(sample);
+  }
+
+  private updateCameraAndZoom(): void {
+    const cam = this.cameras.main;
+    const cfg = this.host.config;
+    const view = Math.min(this.scale.width, this.scale.height);
+    const zoom = clamp(view / cfg.camera.baseViewSize, cfg.camera.minZoom, cfg.camera.maxZoom);
+    if (Math.abs(cam.zoom - zoom) > 0.002) cam.setZoom(zoom);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Events → visuals / audio
+  // ---------------------------------------------------------------------------
+
+  private processEvents(): void {
+    const sim = this.host.sim;
+    const events = sim.events;
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      if (ev.type === 'death') {
+        const snake = sim.snakes[ev.snakeId];
+        const color = snake ? snake.palette.body : 0xffffff;
+        this.spawnDeathEffect(ev.x, ev.y, color, ev.isPlayer);
+        if (ev.isPlayer) {
+          if (typeof this.cameras.main.shake === 'function') this.cameras.main.shake(150, 0.006);
+        }
+      } else if (ev.type === 'food' && ev.isPlayer) {
+        const head = sim.player;
+        const color = ev.kind === 'large' ? 0xfde047 : head.palette.head;
+        for (let k = 0; k < 2; k++) {
+          const a = Math.random() * Math.PI * 2;
+          const sp = 20 + Math.random() * 35;
+          this.spawnParticle(head.x, head.y, Math.cos(a) * sp, Math.sin(a) * sp, 0.25 + Math.random() * 0.15, 2.2, color);
+        }
+      }
+      this.host.handleEvent(ev);
+    }
+    events.length = 0; // events are consumed exactly once
+  }
+
+  private spawnParticle(x: number, y: number, vx: number, vy: number, life: number, size: number, color: number): void {
+    const p = this.particles[this.particleCursor];
+    this.particleCursor = (this.particleCursor + 1) % MAX_PARTICLES;
+    p.active = true;
+    p.x = x;
+    p.y = y;
+    p.vx = vx;
+    p.vy = vy;
+    p.life = life;
+    p.maxLife = life;
+    p.size = size;
+    p.color = color;
+  }
+
+  private spawnDeathEffect(x: number, y: number, color: number, isPlayer: boolean): void {
+    const quality = this.host.getQuality();
+    const count = quality === 'high' ? 18 : quality === 'medium' ? 9 : 0;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 40 + Math.random() * 150;
+      this.spawnParticle(x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.35 + Math.random() * 0.4, 2 + Math.random() * 3, color);
+    }
+    if (quality !== 'low') {
+      this.rings.push({ x, y, life: 0.55, maxLife: 0.55, maxR: isPlayer ? 130 : 90, color, width: 3 });
+      if (this.rings.length > 24) this.rings.shift();
+    }
+  }
+
+  private emitBoostParticle(): void {
+    const sim = this.host.sim;
+    const p = sim.player;
+    if (!p.alive) return;
+    const end = Math.min(p.length, p.availableTrailLength);
+    p.getPointAt(end, this.tmpPoint);
+    const back = p.angle + Math.PI;
+    const spread = (Math.random() - 0.5) * 0.9;
+    const sp = 30 + Math.random() * 40;
+    this.spawnParticle(
+      this.tmpPoint.x + (Math.random() - 0.5) * 6,
+      this.tmpPoint.y + (Math.random() - 0.5) * 6,
+      Math.cos(back + spread) * sp,
+      Math.sin(back + spread) * sp,
+      0.32,
+      3.2,
+      p.palette.head,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // World rendering
+  // ---------------------------------------------------------------------------
+
+  private renderWorld(timeMs: number, dt: number): void {
+    const sim = this.host.sim;
+    const cfg = this.host.config;
+    const cam = this.cameras.main;
+    const player = sim.player;
+
+    // --- Camera follow with smooth interpolation ---
+    const targetX = player.alive ? player.x : this.camX;
+    const targetY = player.alive ? player.y : this.camY;
+    if (!this.camInit) {
+      this.camX = targetX;
+      this.camY = targetY;
+      this.camInit = true;
+    } else {
+      const k = damp(cfg.camera.followLerp, dt);
+      this.camX += (targetX - this.camX) * k;
+      this.camY += (targetY - this.camY) * k;
+    }
+    cam.centerOn(this.camX, this.camY);
+
+    const zoom = cam.zoom;
+    const halfW = this.scale.width / (2 * zoom);
+    const halfH = this.scale.height / (2 * zoom);
+    const vx0 = this.camX - halfW - 40;
+    const vy0 = this.camY - halfH - 40;
+    const vx1 = this.camX + halfW + 40;
+    const vy1 = this.camY + halfH + 40;
+
+    const quality = this.host.getQuality();
+    this.drawFood(timeMs, vx0, vy0, vx1, vy1, quality);
+    this.drawSnakes(vx0, vy0, vx1, vy1, quality);
+    this.drawFx(dt);
+  }
+
+  private drawFood(timeMs: number, vx0: number, vy0: number, vx1: number, vy1: number, quality: VisualQuality): void {
+    const g = this.foodGfx;
+    g.clear();
+    const foods = this.host.sim.food.queryRect(
+      Math.max(0, vx0),
+      Math.max(0, vy0),
+      Math.min(this.host.config.world.width, vx1),
+      Math.min(this.host.config.world.height, vy1),
+      this.foodScratch,
+    );
+    const t = timeMs / 1000;
+    for (let i = 0; i < foods.length; i++) {
+      const f = foods[i];
+      const pulse = quality === 'low' ? 1 : 1 + 0.1 * Math.sin(t * 3.4 + f.phase);
+      const radius = f.radius * pulse;
+      if (f.kind === 'large' && quality !== 'low') {
+        g.lineStyle(1.5, f.color, 0.36);
+        g.strokeCircle(f.x, f.y, radius + 3.5);
+      }
+      g.fillStyle(f.color, 1);
+      g.fillCircle(f.x, f.y, radius);
+    }
+  }
+
+  private drawSnakes(vx0: number, vy0: number, vx1: number, vy1: number, quality: VisualQuality): void {
+    const g = this.snakeGfx;
+    g.clear();
+    const sim = this.host.sim;
+    const spacing = quality === 'low' ? 8 : 5;
+    const bxs = this.bodyX;
+    const bys = this.bodyY;
+
+    for (const s of sim.snakes) {
+      if (!s.alive) continue;
+      const end = Math.min(s.length, s.availableTrailLength);
+      const r = s.radius;
+      // Conservative culling: skip snakes whose whole bounding box is off screen.
+      const pad = end + r + 60;
+      if (s.x < vx0 - pad || s.x > vx1 + pad || s.y < vy0 - pad || s.y > vy1 + pad) continue;
+
+      // Sample body points into reused flat arrays (no per-frame objects).
+      bxs.length = 0;
+      bys.length = 0;
+      let d = 0;
+      for (; d < end; d += spacing) {
+        const p = s.getPointAt(d, this.tmpPoint);
+        bxs.push(p.x);
+        bys.push(p.y);
+      }
+      const tailP = s.getPointAt(end, this.tmpPoint);
+      bxs.push(tailP.x);
+      bys.push(tailP.y);
+      const count = bxs.length;
+
+      const pal = s.palette;
+
+      // Player outline: a light rim makes the player easy to pick out.
+      if (s.isPlayer) {
+        g.fillStyle(0xf8fafc, 0.92);
+        for (let i = count - 1; i >= 0; i--) g.fillCircle(bxs[i], bys[i], r + 2.4);
+      }
+
+      // Body.
+      g.fillStyle(pal.body, 1);
+      for (let i = count - 1; i >= 0; i--) g.fillCircle(bxs[i], bys[i], r);
+
+      // Darker belly stripe for a bit of texture.
+      if (quality !== 'low') {
+        g.fillStyle(pal.bodyDark, 0.55);
+        for (let i = 2; i < count; i += 3) g.fillCircle(bxs[i], bys[i], r * 0.48);
+      }
+
+      // Head.
+      const hx = s.x;
+      const hy = s.y;
+      g.fillStyle(pal.head, 1);
+      g.fillCircle(hx, hy, r * 1.14);
+      if (s.isPlayer) {
+        g.lineStyle(2.4, 0xf8fafc, 0.95);
+        g.strokeCircle(hx, hy, r * 1.14 + 1.8);
+      }
+
+      // Eyes: two white circles with pupils, placed forward and to each side.
+      const fx = Math.cos(s.angle);
+      const fy = Math.sin(s.angle);
+      const px = -fy;
+      const py = fx;
+      const eyeF = r * 0.52;
+      const eyeS = r * 0.52;
+      const eyeR = Math.max(2.2, r * 0.35);
+      for (let side = -1; side <= 1; side += 2) {
+        const ex = hx + fx * eyeF + px * eyeS * side;
+        const ey = hy + fy * eyeF + py * eyeS * side;
+        g.fillStyle(pal.eye, 1);
+        g.fillCircle(ex, ey, eyeR);
+        g.fillStyle(0x0b1220, 1);
+        g.fillCircle(ex + fx * eyeR * 0.35, ey + fy * eyeR * 0.35, eyeR * 0.52);
+      }
+    }
+  }
+
+  private drawFx(dt: number): void {
+    const g = this.fxGfx;
+    g.clear();
+
+    // Particles
+    for (let i = 0; i < this.particles.length; i++) {
+      const p = this.particles[i];
+      if (!p.active) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.active = false;
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 1 - Math.min(1, 2.4 * dt);
+      p.vy *= 1 - Math.min(1, 2.4 * dt);
+      const a = clamp(p.life / p.maxLife, 0, 1);
+      g.fillStyle(p.color, a * 0.9);
+      g.fillCircle(p.x, p.y, p.size * (0.5 + 0.5 * a));
+    }
+
+    // Expanding rings (elimination)
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i];
+      r.life -= dt;
+      if (r.life <= 0) {
+        this.rings.splice(i, 1);
+        continue;
+      }
+      const t = 1 - r.life / r.maxLife;
+      const radius = 14 + (r.maxR - 14) * t;
+      const a = (1 - t) * 0.85;
+      g.lineStyle(r.width * (1 - t * 0.5), r.color, a);
+      g.strokeCircle(r.x, r.y, radius);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // HUD / minimap
+  // ---------------------------------------------------------------------------
+
+  private updateHud(dt: number): void {
+    const host = this.host;
+    const sim = host.sim;
+    this.hudTimer -= dt;
+    if (this.hudTimer <= 0) {
+      this.hudTimer = 0.1;
+      const cfg = host.config;
+      const player = sim.player;
+      const score = sim.playerScore;
+      const length = Math.floor(player.length);
+      const denom = Math.max(1, cfg.snake.startLength - cfg.snake.minLength - cfg.boost.minExcess);
+      const boostFraction = clamp((player.length - cfg.snake.minLength - cfg.boost.minExcess) / denom, 0, 1);
+      const timeSec = Math.floor(player.stats.timeAlive);
+      host.setHud({ score, length, time: timeSec, boostFraction, boosting: player.boosting && player.alive });
+    }
+
+    this.minimapTimer -= dt;
+    if (this.minimapTimer <= 0) {
+      this.minimapTimer = 1 / Math.max(1, host.config.minimap.updateHz);
+      if (this.minimap && host.getShowMinimap()) this.minimap.render(sim);
+    }
+  }
+}
+

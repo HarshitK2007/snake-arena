@@ -1,0 +1,762 @@
+import type { DifficultyId, GameConfig, Palette, PersonalityId } from '../config';
+import {
+  BOT_NAMES,
+  BOT_PALETTES,
+  DIFFICULTY,
+  PERSONALITIES,
+  PERSONALITY_ORDER,
+  SNAKE_PALETTES,
+} from '../config';
+import { AIController } from '../ai/AIController';
+import type { AISensor, SensedCircle, SensedFood, SensedSnake } from '../ai/types';
+import { clamp, distanceSq } from '../core/math';
+import { Rng } from '../core/rng';
+import { SpatialHash } from '../core/SpatialHash';
+import type { Food, FoodManager } from './FoodManager';
+import { FoodManager as FoodManagerClass } from './FoodManager';
+import { Arena } from './Arena';
+import { Snake } from '../snake/Snake';
+
+export type SimState = 'idle' | 'running' | 'paused' | 'over';
+
+export type DeathCause = 'wall' | 'body' | 'self' | 'headon' | 'debug';
+
+export interface MatchResult {
+  score: number;
+  maxLength: number;
+  survivalTime: number;
+  kills: number;
+  foodEaten: number;
+  difficulty: DifficultyId;
+}
+
+export type SimEvent =
+  | { type: 'food'; snakeId: number; isPlayer: boolean; kind: Food['kind']; growth: number }
+  | { type: 'death'; snakeId: number; isPlayer: boolean; cause: DeathCause; killerId: number | null; x: number; y: number }
+  | { type: 'spawn'; snakeId: number; isPlayer: boolean; x: number; y: number }
+  | { type: 'boostDrop'; snakeId: number; isPlayer: boolean }
+  | { type: 'gameover'; result: MatchResult };
+
+export interface MatchOptions {
+  difficulty: DifficultyId;
+  seed: number;
+  playerPalette?: Palette;
+}
+
+export interface BotSlot {
+  index: number;
+  snake: Snake;
+  controller: AIController;
+  personality: PersonalityId;
+  respawnTimer: number;
+  respawnCount: number;
+}
+
+interface BodyCircle {
+  x: number;
+  y: number;
+  r: number;
+  snakeId: number;
+  distFromHead: number;
+}
+
+interface PendingDeath {
+  snake: Snake;
+  cause: DeathCause;
+  killer: Snake | null;
+}
+
+const BODY_CELL_SIZE = 64;
+const BODY_CIRCLE_SPACING = 10;
+const TAIL_RADIUS_MAX = 16;
+
+export class Simulation implements AISensor {
+  readonly arena: Arena;
+  readonly config: GameConfig;
+  readonly food: FoodManager;
+  readonly bodyHash = new SpatialHash<BodyCircle>(BODY_CELL_SIZE);
+  readonly snakes: Snake[] = [];
+  readonly player: Snake;
+  slots: BotSlot[] = [];
+
+  state: SimState = 'idle';
+  difficulty: DifficultyId = 'normal';
+  rng: Rng;
+  time = 0;
+  stepCount = 0;
+  events: SimEvent[] = [];
+
+  private snakeMap = new Map<number, Snake>();
+  private circlePool: BodyCircle[] = [];
+  private circlePoolIdx = 0;
+  private deaths: PendingDeath[] = [];
+  private deadIds = new Set<number>();
+
+  // Sensor scratch buffers
+  private sensedSnakes: SensedSnake[] = [];
+  private sensedCircles: SensedCircle[] = [];
+  private sensedFoods: SensedFood[] = [];
+  private circleQueryRaw: BodyCircle[] = [];
+  private foodScratch: Food[] = [];
+  private tmpPoint = { x: 0, y: 0 };
+  private matchSeed = 1;
+
+  constructor(config: GameConfig, seed = 1) {
+    this.config = config;
+    this.arena = new Arena(config.world.width, config.world.height);
+    this.rng = new Rng(seed);
+    this.matchSeed = seed;
+    this.food = new FoodManagerClass(config, this.arena, this.rng);
+    const playerPalette = SNAKE_PALETTES[0];
+    this.player = new Snake(0, 'You', true, playerPalette, null, config.snake.startLength);
+    this.player.bindConfig(config.snake);
+    this.snakes.push(this.player);
+    this.snakeMap.set(0, this.player);
+  }
+
+  /** AISensor implementation (local perception only). */
+  get worldWidth(): number {
+    return this.arena.width;
+  }
+
+  get worldHeight(): number {
+    return this.arena.height;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Match lifecycle
+  // ---------------------------------------------------------------------------
+
+  startMatch(options: MatchOptions): void {
+    const cfg = this.config;
+    this.difficulty = options.difficulty;
+    this.matchSeed = options.seed >>> 0;
+    this.rng = new Rng(this.matchSeed);
+    this.food.setRng(this.rng);
+    this.time = 0;
+    this.stepCount = 0;
+    this.events.length = 0;
+    this.state = 'running';
+
+    // Reset food, grids and snakes.
+    this.food.clear();
+    this.bodyHash.clear();
+    this.circlePoolIdx = 0;
+
+    // Remove previous bot snakes.
+    for (const s of this.snakes.slice(1)) this.snakeMap.delete(s.id);
+    this.snakes.length = 1;
+    this.slots = [];
+
+    if (options.playerPalette) this.player.palette = options.playerPalette;
+    this.player.bindConfig(cfg.snake);
+
+    // --- Build bot roster with randomized personalities and palettes ---
+    const count = Math.max(0, cfg.bots.count);
+    const personalities: PersonalityId[] = [];
+    for (let i = 0; i < count; i++) personalities.push(PERSONALITY_ORDER[i % PERSONALITY_ORDER.length]);
+    this.rng.shuffle(personalities);
+    const palettes = this.rng.shuffle(BOT_PALETTES.slice());
+    const names = this.rng.shuffle(BOT_NAMES.slice());
+
+    for (let i = 0; i < count; i++) {
+      const id = i + 1;
+      const personality = personalities[i];
+      const palette = palettes[i % palettes.length];
+      const name = names[i % names.length];
+      const snake = new Snake(id, name, false, palette, personality, cfg.snake.startLength);
+      snake.bindConfig(cfg.snake);
+      const controller = new AIController(
+        PERSONALITIES[personality],
+        DIFFICULTY[options.difficulty],
+        (this.matchSeed ^ Math.imul(id + 1, 0x9e3779b1)) >>> 0,
+        cfg,
+      );
+      const slot: BotSlot = { index: i, snake, controller, personality, respawnTimer: 0, respawnCount: 0 };
+      this.slots.push(slot);
+      this.snakes.push(snake);
+      this.snakeMap.set(id, snake);
+    }
+
+    // --- Spawn the player ---
+    const playerSpawn = this.findSpawnPoint({
+      minDistFromPlayer: 0,
+      minDistFromSnake: 200,
+      wallMargin: 320,
+      clearance: 120,
+    }) ?? { x: this.arena.width / 2, y: this.arena.height / 2 };
+    const playerAngle = Math.atan2(this.arena.height / 2 - playerSpawn.y, this.arena.width / 2 - playerSpawn.x) + this.rng.signed() * 0.8;
+    this.player.spawn(playerSpawn.x, playerSpawn.y, playerAngle, cfg.snake.startLength, cfg);
+    this.events.push({ type: 'spawn', snakeId: 0, isPlayer: true, x: this.player.x, y: this.player.y });
+
+    // --- Spawn the bots ---
+    for (const slot of this.slots) {
+      slot.respawnTimer = this.rng.range(0, 0.4);
+      slot.respawnCount = 0;
+      this.trySpawnBot(slot, true);
+    }
+
+    // Build the body grid, then fill food around the snakes.
+    this.rebuildBodyGrid();
+    this.food.fillInitial((x, y, r) => this.isSpawnFreeOfBodies(x, y, r));
+  }
+
+  /** End the current match and return to idle state. */
+  stop(): void {
+    this.state = 'idle';
+    for (const s of this.snakes) {
+      s.kill();
+      s.trail.length = 0;
+    }
+    this.bodyHash.clear();
+    this.food.clear();
+    this.events.length = 0;
+  }
+
+  pause(): void {
+    if (this.state === 'running') {
+      this.state = 'paused';
+      for (const s of this.snakes) {
+        s.inputBoost = false;
+        if (s.alive) s.boosting = false;
+      }
+      for (const slot of this.slots) slot.snake.inputBoost = false;
+    }
+  }
+
+  resume(): void {
+    if (this.state === 'paused') this.state = 'running';
+  }
+
+  /** Player input (set by InputManager each frame). */
+  setPlayerInput(angle: number | null, boost: boolean): void {
+    if (!this.player.alive) return;
+    this.player.inputAngle = angle;
+    this.player.inputBoost = boost;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Fixed step update
+  // ---------------------------------------------------------------------------
+
+  /** Advance the simulation by one fixed step (dt seconds). */
+  update(dt: number): void {
+    // Events describe only the most recent step. When the match is not running
+    // (paused / over / idle) pending events are kept for the caller to consume.
+    if (this.state !== 'running') return;
+    this.events.length = 0;
+    const cfg = this.config;
+    this.time += dt;
+    this.stepCount++;
+
+    // 1. Think + move every living snake.
+    for (const s of this.snakes) {
+      if (!s.alive) continue;
+      let wantBoost = s.inputBoost;
+      if (s.isPlayer) {
+        // Player heading stays as set by input; null means keep current heading.
+      } else {
+        const slot = this.slots[s.id - 1];
+        if (slot) {
+          const decision = slot.controller.update(dt, s, this);
+          s.inputAngle = decision.desiredAngle;
+          wantBoost = decision.wantBoost;
+        }
+      }
+      const before = this.tailDropPoint(s);
+      const result = s.advance(dt, cfg, wantBoost);
+      if (result.boostDropped > 0) {
+        this.spawnBoostDrops(s, result.boostDropped, before);
+      }
+    }
+
+    // 2. Food collection.
+    this.collectFood();
+
+    // 3. Refresh the collision grid with post-move positions.
+    this.rebuildBodyGrid();
+
+    // 4. Collisions and eliminations.
+    this.resolveCollisions();
+
+    // 5. Bot respawn timers.
+    this.updateRespawns(dt);
+
+    // 6. Maintain food population.
+    this.food.refill(dt, (x, y, r) => this.isSpawnFreeOfBodies(x, y, r));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Food helpers
+  // ---------------------------------------------------------------------------
+
+  private tailDropPoint(snake: Snake): { x: number; y: number } {
+    const p = snake.getPointAt(Math.min(snake.length, snake.availableTrailLength), this.tmpPoint);
+    return { x: p.x, y: p.y };
+  }
+
+  private spawnBoostDrops(snake: Snake, count: number, tail: { x: number; y: number }): void {
+    for (let i = 0; i < count; i++) {
+      const jitter = this.rng.signed() * 7;
+      const dx = tail.x + jitter;
+      const dy = tail.y + this.rng.signed() * 7;
+      const food = this.food.spawn('drop', dx, dy, this.config.boost.dropGrowth, snake.palette.body);
+      if (food) {
+        this.events.push({ type: 'boostDrop', snakeId: snake.id, isPlayer: snake.isPlayer });
+      }
+    }
+  }
+
+  /** Release food along a snake's body when it is eliminated. */
+  private releaseDeathFood(snake: Snake): void {
+    const cfg = this.config.food;
+    const length = snake.length;
+    const total = Math.min(length * cfg.deathDropLengthScale, cfg.deathDropMaxCount * cfg.deathDropMaxGrowthPerDrop);
+    const count = Math.round(clamp(total / 2.6, cfg.deathDropMinCount, cfg.deathDropMaxCount));
+    if (count <= 0) return;
+    const perDrop = Math.min(total / count, cfg.deathDropMaxGrowthPerDrop);
+    const spacing = Math.max(2, length / count);
+    const p = { x: 0, y: 0 };
+    for (let i = 0; i < count; i++) {
+      const d = Math.min(i * spacing + spacing * 0.5, snake.availableTrailLength);
+      snake.getPointAt(d, p);
+      this.food.spawn('death', p.x + this.rng.signed() * 5, p.y + this.rng.signed() * 5, perDrop, snake.palette.body);
+    }
+  }
+
+  private collectFood(): void {
+    const cfg = this.config;
+    const maxFoodRadius = cfg.food.radiusLarge;
+    for (const s of this.snakes) {
+      if (!s.alive) continue;
+      const reach = s.collisionRadius + cfg.food.pickupPadding + maxFoodRadius;
+      const foods = this.food.queryNear(s.x, s.y, reach, this.foodScratch);
+      for (let i = 0; i < foods.length; i++) {
+        const f = foods[i];
+        if (!f.active) continue;
+        const sum = s.collisionRadius + f.radius + cfg.food.pickupPadding;
+        if (distanceSq(s.x, s.y, f.x, f.y) <= sum * sum) {
+          this.food.remove(f);
+          s.stats.foodEaten++;
+          s.stats.growthCollected += f.growth;
+          s.addGrowth(f.growth * cfg.snake.growthEfficiency);
+          this.events.push({ type: 'food', snakeId: s.id, isPlayer: s.isPlayer, kind: f.kind, growth: f.growth });
+        }
+      }
+    }
+  }
+
+  private isSpawnFreeOfBodies(x: number, y: number, radius: number): boolean {
+    const raw = this.bodyHash.query(x, y, radius + TAIL_RADIUS_MAX, this.circleQueryRaw);
+    for (let i = 0; i < raw.length; i++) {
+      const c = raw[i];
+      const dx = c.x - x;
+      const dy = c.y - y;
+      const sum = c.r + radius;
+      if (dx * dx + dy * dy < sum * sum) return false;
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Spatial grid
+  // ---------------------------------------------------------------------------
+
+  private acquireCircle(): BodyCircle {
+    let c = this.circlePool[this.circlePoolIdx];
+    if (!c) {
+      c = { x: 0, y: 0, r: 0, snakeId: 0, distFromHead: 0 };
+      this.circlePool[this.circlePoolIdx] = c;
+    }
+    this.circlePoolIdx++;
+    return c;
+  }
+
+  private rebuildBodyGrid(): void {
+    this.bodyHash.clear();
+    this.circlePoolIdx = 0;
+    const p = { x: 0, y: 0 };
+    for (const s of this.snakes) {
+      if (!s.alive) continue;
+      const end = Math.min(s.length, s.availableTrailLength);
+      const r = s.collisionRadius;
+      let d = 3;
+      for (; d <= end; d += BODY_CIRCLE_SPACING) {
+        s.getPointAt(d, p);
+        const c = this.acquireCircle();
+        c.x = p.x;
+        c.y = p.y;
+        c.r = r;
+        c.snakeId = s.id;
+        c.distFromHead = d;
+        this.bodyHash.insert(c, r);
+      }
+      // Tail tip sample
+      s.getPointAt(end, p);
+      const c = this.acquireCircle();
+      c.x = p.x;
+      c.y = p.y;
+      c.r = r;
+      c.snakeId = s.id;
+      c.distFromHead = end;
+      this.bodyHash.insert(c, r);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Collisions and elimination
+  // ---------------------------------------------------------------------------
+
+  private markDeath(snake: Snake, cause: DeathCause, killer: Snake | null): void {
+    if (this.deadIds.has(snake.id)) return;
+    this.deadIds.add(snake.id);
+    this.deaths.push({ snake, cause, killer });
+  }
+
+  private resolveCollisions(): void {
+    const cfg = this.config;
+    const W = this.arena.width;
+    const H = this.arena.height;
+    this.deaths.length = 0;
+    this.deadIds.clear();
+
+    // 1. Wall collisions.
+    for (const s of this.snakes) {
+      if (!s.alive) continue;
+      const r = s.collisionRadius;
+      if (s.x <= r || s.y <= r || s.x >= W - r || s.y >= H - r) {
+        this.markDeath(s, 'wall', null);
+      }
+    }
+
+    // 2. Head vs body (including own body beyond the safe neck distance).
+    const selfSafe = cfg.snake.selfCollisionSafeDistance;
+    for (const s of this.snakes) {
+      if (!s.alive || this.deadIds.has(s.id)) continue;
+      const r = s.collisionRadius;
+      const raw = this.bodyHash.query(s.x, s.y, r + TAIL_RADIUS_MAX + 4, this.circleQueryRaw);
+      for (let i = 0; i < raw.length; i++) {
+        const c = raw[i];
+        const sum = r + c.r;
+        let dSq: number;
+        if (c.snakeId === s.id) {
+          // Own body: ignore the neck region behind the head, and test only
+          // against the current head position. A swept test would falsely hit
+          // the snake's own trail that lies along the step just travelled.
+          if (c.distFromHead <= selfSafe) continue;
+          dSq = (c.x - s.x) * (c.x - s.x) + (c.y - s.y) * (c.y - s.y);
+        } else {
+          // Other snakes: swept check from the previous to the current head
+          // position so fast movement cannot tunnel through a thin body.
+          dSq = pointSegDistSq(c.x, c.y, s.prevX, s.prevY, s.x, s.y);
+        }
+        if (dSq < sum * sum) {
+          if (c.snakeId === s.id) {
+            this.markDeath(s, 'self', null);
+          } else {
+            const other = this.snakeMap.get(c.snakeId) ?? null;
+            this.markDeath(s, 'body', other);
+          }
+          break;
+        }
+      }
+    }
+
+    // 3. Head-to-head collisions eliminate both snakes.
+    for (let i = 0; i < this.snakes.length; i++) {
+      const a = this.snakes[i];
+      if (!a.alive || this.deadIds.has(a.id)) continue;
+      for (let j = i + 1; j < this.snakes.length; j++) {
+        const b = this.snakes[j];
+        if (!b.alive || this.deadIds.has(b.id)) continue;
+        const sum = (a.collisionRadius + b.collisionRadius) * 1.0;
+        if (distanceSq(a.x, a.y, b.x, b.y) < sum * sum) {
+          this.markDeath(a, 'headon', null);
+          this.markDeath(b, 'headon', null);
+          break;
+        }
+      }
+    }
+
+    // 4. Apply eliminations after all checks so every check sees the same world.
+    for (const death of this.deaths) {
+      this.eliminate(death.snake, death.cause, death.killer);
+    }
+    this.deaths.length = 0;
+    this.deadIds.clear();
+  }
+
+  private eliminate(snake: Snake, cause: DeathCause, killer: Snake | null): void {
+    if (!snake.alive) return;
+    const x = snake.x;
+    const y = snake.y;
+
+    // Release food before the trail is cleared.
+    this.releaseDeathFood(snake);
+    snake.kill();
+    snake.trail.length = 0;
+
+    // Credit the killer when it was a real opponent.
+    if (killer && killer.id !== snake.id && killer.alive) {
+      killer.stats.kills++;
+      if (!killer.isPlayer) {
+        const killerSlot = this.slots[killer.id - 1];
+        killerSlot?.controller.notifyKill();
+      }
+    } else if (cause === 'self' || cause === 'wall' || cause === 'headon') {
+      // No killer credit.
+    }
+
+    this.events.push({
+      type: 'death',
+      snakeId: snake.id,
+      isPlayer: snake.isPlayer,
+      cause,
+      killerId: killer && killer.id !== snake.id ? killer.id : null,
+      x,
+      y,
+    });
+
+    if (snake.isPlayer) {
+      this.state = 'over';
+      const result = this.getPlayerResult();
+      this.events.push({ type: 'gameover', result });
+    } else {
+      const slot = this.slots[snake.id - 1];
+      if (slot) {
+        slot.controller.notifyDeath();
+        slot.respawnTimer = this.rng.range(this.config.bots.respawnMinDelay, this.config.bots.respawnMaxDelay);
+      }
+    }
+  }
+
+  /** Player score from collected growth and eliminations. */
+  get playerScore(): number {
+    return Math.floor(
+      this.player.stats.growthCollected * this.config.scoring.scorePerGrowth +
+        this.player.stats.kills * this.config.scoring.killBonus,
+    );
+  }
+
+  /** Score for any snake (used by headless AI simulations). */
+  scoreOf(snake: Snake): number {
+    return Math.floor(
+      snake.stats.growthCollected * this.config.scoring.scorePerGrowth +
+        snake.stats.kills * this.config.scoring.killBonus,
+    );
+  }
+
+  getPlayerResult(): MatchResult {
+    return {
+      score: this.playerScore,
+      maxLength: Math.floor(this.player.stats.maxLength),
+      survivalTime: this.player.stats.timeAlive,
+      kills: this.player.stats.kills,
+      foodEaten: this.player.stats.foodEaten,
+      difficulty: this.difficulty,
+    };
+  }
+
+  /** Debug / test helper: eliminate the player immediately. */
+  debugKillPlayer(): void {
+    if (this.player.alive) this.eliminate(this.player, 'debug', null);
+  }
+
+  /** Debug / test helper: eliminate a bot by id. */
+  debugKillSnake(id: number): void {
+    const s = this.snakeMap.get(id);
+    if (s && s.alive) this.eliminate(s, 'debug', null);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Spawning and respawning
+  // ---------------------------------------------------------------------------
+
+  private isSpawnAreaClear(x: number, y: number, clearance: number): boolean {
+    if (!this.isSpawnFreeOfBodies(x, y, clearance)) return false;
+    const p = { x: 0, y: 0 };
+    for (const s of this.snakes) {
+      if (!s.alive) continue;
+      const end = Math.min(s.length, s.availableTrailLength);
+      for (let d = 0; d <= end; d += 20) {
+        s.getPointAt(d, p);
+        const sum = clearance + s.collisionRadius;
+        if (distanceSq(p.x, p.y, x, y) < sum * sum) return false;
+      }
+    }
+    return true;
+  }
+
+  private findSpawnPoint(opts: {
+    minDistFromPlayer: number;
+    minDistFromSnake: number;
+    wallMargin: number;
+    clearance: number;
+  }): { x: number; y: number } | null {
+    const W = this.arena.width;
+    const H = this.arena.height;
+    const margin = opts.wallMargin;
+    for (let attempt = 0; attempt < this.config.bots.spawnAttempts; attempt++) {
+      const x = margin + this.rng.next() * (W - margin * 2);
+      const y = margin + this.rng.next() * (H - margin * 2);
+      if (!this.isSpawnAreaClear(x, y, opts.clearance)) continue;
+      let ok = true;
+      for (const s of this.snakes) {
+        if (!s.alive) continue;
+        const need = s.isPlayer ? opts.minDistFromPlayer : opts.minDistFromSnake;
+        if (distanceSq(x, y, s.x, s.y) < need * need) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return { x, y };
+    }
+    return null;
+  }
+
+  private trySpawnBot(slot: BotSlot, initial = false): boolean {
+    const cfg = this.config;
+    const b = cfg.bots;
+    const spawn = this.findSpawnPoint({
+      minDistFromPlayer: b.spawnMinDistPlayer,
+      minDistFromSnake: b.spawnMinDistSnake,
+      wallMargin: b.spawnWallMargin,
+      clearance: b.spawnBodyClearance,
+    });
+    if (!spawn) {
+      slot.respawnTimer = 0.25;
+      return false;
+    }
+    // Face roughly toward the arena center so new snakes do not start into a wall.
+    const toCenter = Math.atan2(this.arena.height / 2 - spawn.y, this.arena.width / 2 - spawn.x);
+    const angle = toCenter + this.rng.signed() * 0.9;
+    const length = initial
+      ? this.rng.range(cfg.snake.botSpawnLengthMin, cfg.snake.botSpawnLengthMax)
+      : this.rng.range(cfg.snake.botSpawnLengthMin, cfg.snake.botSpawnLengthMax * 0.85);
+    slot.snake.spawn(spawn.x, spawn.y, angle, length, cfg);
+    slot.controller.reset((this.matchSeed ^ Math.imul(slot.index + 7, 0x85ebca6b) ^ (slot.respawnCount * 0x27d4eb2d)) >>> 0);
+    slot.respawnCount++;
+    this.events.push({ type: 'spawn', snakeId: slot.snake.id, isPlayer: false, x: spawn.x, y: spawn.y });
+    return true;
+  }
+
+  private updateRespawns(dt: number): void {
+    if (this.state !== 'running') return;
+    for (const slot of this.slots) {
+      if (slot.snake.alive) continue;
+      slot.respawnTimer -= dt;
+      if (slot.respawnTimer <= 0) {
+        this.trySpawnBot(slot);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // AISensor queries (local radius only)
+  // ---------------------------------------------------------------------------
+
+  querySnakes(x: number, y: number, radius: number, out: SensedSnake[]): SensedSnake[] {
+    out.length = 0;
+    const rSq = radius * radius;
+    for (let i = 0; i < this.snakes.length; i++) {
+      const s = this.snakes[i];
+      if (!s.alive) continue;
+      const dx = s.x - x;
+      const dy = s.y - y;
+      if (dx * dx + dy * dy > rSq) continue;
+      let sensed = this.sensedSnakes[i];
+      if (!sensed) {
+        sensed = { id: 0, x: 0, y: 0, angle: 0, speed: 0, radius: 0, length: 0, boosting: false, prevX: 0, prevY: 0 };
+        this.sensedSnakes[i] = sensed;
+      }
+      sensed.id = s.id;
+      sensed.x = s.x;
+      sensed.y = s.y;
+      sensed.prevX = s.prevX;
+      sensed.prevY = s.prevY;
+      sensed.angle = s.angle;
+      sensed.speed = s.boosting ? this.config.snake.boostSpeed : this.config.snake.normalSpeed;
+      sensed.radius = s.radius;
+      sensed.length = s.length;
+      sensed.boosting = s.boosting;
+      out.push(sensed);
+    }
+    return out;
+  }
+
+  queryCircles(x: number, y: number, radius: number, out: SensedCircle[]): SensedCircle[] {
+    out.length = 0;
+    const raw = this.bodyHash.query(x, y, radius, this.circleQueryRaw);
+    const rSq = radius * radius;
+    for (let i = 0; i < raw.length; i++) {
+      const c = raw[i];
+      const dx = c.x - x;
+      const dy = c.y - y;
+      if (dx * dx + dy * dy > rSq) continue;
+      let sensed = this.sensedCircles[i];
+      if (!sensed) {
+        sensed = { x: 0, y: 0, r: 0, snakeId: 0, distFromHead: 0 };
+        this.sensedCircles[i] = sensed;
+      }
+      sensed.x = c.x;
+      sensed.y = c.y;
+      sensed.r = c.r;
+      sensed.snakeId = c.snakeId;
+      sensed.distFromHead = c.distFromHead;
+      out.push(sensed);
+    }
+    return out;
+  }
+
+  queryFood(x: number, y: number, radius: number, out: SensedFood[]): SensedFood[] {
+    const raw = this.food.queryNear(x, y, radius, this.foodScratch);
+    const rSq = radius * radius;
+    out.length = 0;
+    for (let i = 0; i < raw.length; i++) {
+      const f = raw[i];
+      const dx = f.x - x;
+      const dy = f.y - y;
+      if (dx * dx + dy * dy > rSq) continue;
+      let sensed = this.sensedFoods[i];
+      if (!sensed) {
+        sensed = { id: 0, x: 0, y: 0, radius: 0, growth: 0, kind: 'normal' };
+        this.sensedFoods[i] = sensed;
+      }
+      sensed.id = f.id;
+      sensed.x = f.x;
+      sensed.y = f.y;
+      sensed.radius = f.radius;
+      sensed.growth = f.growth;
+      sensed.kind = f.kind;
+      out.push(sensed);
+    }
+    return out;
+  }
+
+  /** Count living bots (for HUD/debug). */
+  get aliveBotCount(): number {
+    let n = 0;
+    for (const slot of this.slots) if (slot.snake.alive) n++;
+    return n;
+  }
+}
+
+/** Local segment-distance helper (kept here to avoid importing the module namespace in hot loops). */
+function pointSegDistSq(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const lenSq = abx * abx + aby * aby;
+  if (lenSq === 0) {
+    const dx = px - ax;
+    const dy = py - ay;
+    return dx * dx + dy * dy;
+  }
+  let t = ((px - ax) * abx + (py - ay) * aby) / lenSq;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const cx = ax + abx * t;
+  const cy = ay + aby * t;
+  const dx = px - cx;
+  const dy = py - cy;
+  return dx * dx + dy * dy;
+}
+

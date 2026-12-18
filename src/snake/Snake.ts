@@ -1,0 +1,367 @@
+import type { GameConfig, Palette, PersonalityId } from '../config';
+import {
+  angleDifference,
+  clamp,
+  normalizeAngle,
+  rotateToward,
+} from '../core/math';
+
+export interface TrailPoint {
+  x: number;
+  y: number;
+}
+
+export interface SnakeStats {
+  foodEaten: number;
+  growthCollected: number;
+  kills: number;
+  boostsStarted: number;
+  boostTime: number;
+  timeAlive: number;
+  distance: number;
+  maxLength: number;
+}
+
+export interface AdvanceResult {
+  boostDropped: number;
+  boosting: boolean;
+  speed: number;
+}
+
+export function emptyStats(): SnakeStats {
+  return {
+    foodEaten: 0,
+    growthCollected: 0,
+    kills: 0,
+    boostsStarted: 0,
+    boostTime: 0,
+    timeAlive: 0,
+    distance: 0,
+    maxLength: 0,
+  };
+}
+
+/**
+ * A snake is a moving head plus a distance-sampled historical trail.
+ * The body is fully derived from the trail; there are no per-segment physics
+ * bodies. All movement uses the same rules for the player and for bots.
+ */
+export class Snake {
+  readonly id: number;
+  name: string;
+  readonly isPlayer: boolean;
+  personality: PersonalityId | null;
+  palette: Palette;
+
+  x = 0;
+  y = 0;
+  prevX = 0;
+  prevY = 0;
+  angle = 0;
+  length: number;
+  pendingGrowth = 0;
+  alive = false;
+  boosting = false;
+  /** Desired heading set by input or AI. `null` keeps the current heading. */
+  inputAngle: number | null = null;
+  inputBoost = false;
+  stats: SnakeStats = emptyStats();
+
+  /** trail[0] is the live head; trail[1..] are path samples spaced `trailSpacing` apart. */
+  trail: TrailPoint[] = [];
+  /** Distance from the head to trail[1] (0..trailSpacing). */
+  trailAcc = 0;
+  private boostDropAccum = 0;
+
+  constructor(
+    id: number,
+    name: string,
+    isPlayer: boolean,
+    palette: Palette,
+    personality: PersonalityId | null,
+    startLength: number,
+  ) {
+    this.id = id;
+    this.name = name;
+    this.isPlayer = isPlayer;
+    this.palette = palette;
+    this.personality = personality;
+    this.length = startLength;
+  }
+
+  /** Visual body radius, grows slowly with length up to a cap. */
+  get radius(): number {
+    const { baseRadius, maxRadius, radiusPerLength, startLength } = this._cfg;
+    return baseRadius + clamp((this.length - startLength) * radiusPerLength, 0, maxRadius - baseRadius);
+  }
+
+  /** Radius used for collision checks (slightly smaller than the visual body). */
+  get collisionRadius(): number {
+    return this.radius * this._cfg.collisionRadiusFactor;
+  }
+
+  private _cfg: GameConfig['snake'] = null as unknown as GameConfig['snake'];
+
+  private trailSpacing = 4;
+
+  bindConfig(cfg: GameConfig['snake']): void {
+    this._cfg = cfg;
+    this.trailSpacing = cfg.trailSpacing;
+  }
+
+  /** Speed the snake moves at without boosting. */
+  speed(config: GameConfig): number {
+    return this.boosting ? config.snake.boostSpeed : config.snake.normalSpeed;
+  }
+
+  get canBoost(): boolean {
+    return this.alive && this.length > this._cfg.minLength + this._cfgMinExcess + 0.001;
+  }
+
+  private _cfgMinExcess = 4;
+
+  configureBoost(minExcess: number): void {
+    this._cfgMinExcess = minExcess;
+  }
+
+  /** Place the snake at a spawn point with a body trail behind it. */
+  spawn(x: number, y: number, angle: number, length: number, config: GameConfig): void {
+    this.bindConfig(config.snake);
+    this.configureBoost(config.boost.minExcess);
+    this.x = x;
+    this.y = y;
+    this.prevX = x;
+    this.prevY = y;
+    this.angle = normalizeAngle(angle);
+    this.length = length;
+    this.pendingGrowth = 0;
+    this.alive = true;
+    this.boosting = false;
+    this.inputAngle = null;
+    this.inputBoost = false;
+    this.stats = emptyStats();
+    this.stats.maxLength = length;
+    this.boostDropAccum = 0;
+    // trail[1] sits exactly `spacing` behind the head at spawn, so the trail
+    // is full-length immediately; recordTrail() keeps this invariant afterwards.
+    this.trailAcc = config.snake.trailSpacing;
+
+    // Pre-fill the trail so the snake starts with a full body.
+    this.trail.length = 0;
+    const spacing = config.snake.trailSpacing;
+    const points = Math.ceil((length + spacing * 2) / spacing) + 1;
+    const cos = Math.cos(this.angle);
+    const sin = Math.sin(this.angle);
+    this.trail.push({ x, y });
+    for (let i = 1; i <= points; i++) {
+      this.trail.push({ x: x - cos * i * spacing, y: y - sin * i * spacing });
+    }
+  }
+
+  /** Stop the snake and free its trail (used when eliminated). */
+  kill(): void {
+    this.alive = false;
+    this.boosting = false;
+    this.inputAngle = null;
+    this.inputBoost = false;
+  }
+
+  /** Apply pending growth immediately (used by tests and simulation tooling). */
+  addGrowth(amount: number): void {
+    this.pendingGrowth += amount;
+  }
+
+  /** All length still owed to the snake (current + pending). */
+  get desiredLength(): number {
+    return this.length + this.pendingGrowth;
+  }
+
+  /** Soft cap check: above this, growth continues but is slower. */
+  get isOverSoftLimit(): boolean {
+    return this.length >= this._cfg.softMaxLength;
+  }
+
+  /**
+   * Advance the snake by one fixed simulation step.
+   * Handles turning limits, speed, boost consumption, growth and trail recording.
+   */
+  advance(dt: number, config: GameConfig, wantBoost: boolean): AdvanceResult {
+    const cfg = config.snake;
+    const boostCfg = config.boost;
+
+    // Boost is only allowed when there is enough excess length.
+    const canBoost = wantBoost && this.length > cfg.minLength + boostCfg.minExcess;
+    const wasBoosting = this.boosting;
+    this.boosting = canBoost;
+    if (canBoost && !wasBoosting) this.stats.boostsStarted++;
+    if (canBoost) this.stats.boostTime += dt;
+
+    // Smooth turning toward the requested heading (never an instant snap).
+    if (this.inputAngle !== null && Number.isFinite(this.inputAngle)) {
+      const maxTurn = (cfg.maxTurnRateDeg * Math.PI) / 180 * dt;
+      this.angle = rotateToward(this.angle, this.inputAngle, maxTurn);
+    }
+
+    const speed = canBoost ? cfg.boostSpeed : cfg.normalSpeed;
+    const stepLen = speed * dt;
+    const px = this.x;
+    const py = this.y;
+    const cos = Math.cos(this.angle);
+    const sin = Math.sin(this.angle);
+    const nx = px + cos * stepLen;
+    const ny = py + sin * stepLen;
+
+    this.prevX = px;
+    this.prevY = py;
+    this.x = nx;
+    this.y = ny;
+
+    // Boost consumes length and drops food behind the snake.
+    let boostDropped = 0;
+    if (canBoost) {
+      this.length = Math.max(cfg.minLength, this.length - boostCfg.consumePerSec * dt);
+      this.boostDropAccum += dt;
+      while (this.boostDropAccum >= boostCfg.dropInterval) {
+        this.boostDropAccum -= boostCfg.dropInterval;
+        boostDropped++;
+      }
+      if (this.length <= cfg.minLength + 0.001) {
+        this.boosting = false;
+      }
+    } else {
+      this.boostDropAccum = 0;
+    }
+
+    // Progressive growth toward the desired length.
+    if (this.pendingGrowth > 0) {
+      if (this.length >= cfg.hardMaxLength) {
+        // Hard safety cap: stop accumulating body length.
+        this.pendingGrowth = 0;
+        this.length = cfg.hardMaxLength;
+      } else {
+        // Medium curve: slightly slower above the soft limit, hard cap enforced.
+        const rate = cfg.growthPerSecond * (this.isOverSoftLimit ? 0.6 : 1);
+        const gain = Math.min(this.pendingGrowth, rate * dt);
+        this.pendingGrowth -= gain;
+        this.length = Math.min(cfg.hardMaxLength, this.length + gain);
+      }
+    }
+    if (this.pendingGrowth < 0) this.pendingGrowth = 0;
+
+    this.recordTrail(px, py, nx, ny, stepLen, cfg.trailSpacing);
+
+    this.stats.timeAlive += dt;
+    this.stats.distance += stepLen;
+    if (this.length > this.stats.maxLength) this.stats.maxLength = this.length;
+
+    return { boostDropped, boosting: this.boosting, speed };
+  }
+
+  private recordTrail(
+    px: number,
+    py: number,
+    nx: number,
+    ny: number,
+    stepLen: number,
+    spacing: number,
+  ): void {
+    if (this.trail.length === 0) {
+      this.trail.push({ x: nx, y: ny });
+      this.trailAcc = 0;
+      return;
+    }
+    // Place fixed-spacing samples along the straight move from prev to new head.
+    let nextAt = spacing - this.trailAcc;
+    let lastPlaced = -1;
+    const step = stepLen > 1e-9 ? stepLen : 1e-9;
+    while (nextAt <= stepLen + 1e-9) {
+      const f = clamp(nextAt / step, 0, 1);
+      const rx = px + (nx - px) * f;
+      const ry = py + (ny - py) * f;
+      this.trail.splice(1, 0, { x: rx, y: ry });
+      lastPlaced = nextAt;
+      nextAt += spacing;
+    }
+    this.trailAcc = lastPlaced >= 0 ? stepLen - lastPlaced : this.trailAcc + stepLen;
+    if (this.trailAcc >= spacing) this.trailAcc = spacing - 1e-6;
+
+    this.trail[0].x = nx;
+    this.trail[0].y = ny;
+
+    // Prune trail points that are no longer needed for the current body length.
+    const keep = Math.ceil((this.length + spacing * 2 + 8) / spacing) + 3;
+    if (this.trail.length > keep) this.trail.length = keep;
+  }
+
+  /**
+   * Point on the body path at `dist` units from the head (0 = head).
+   * Uses the distance-based trail samples and interpolates between them.
+   */
+  getPointAt(dist: number, out: TrailPoint): TrailPoint {
+    const trail = this.trail;
+    if (trail.length === 0) {
+      out.x = this.x;
+      out.y = this.y;
+      return out;
+    }
+    if (trail.length === 1) {
+      out.x = trail[0].x;
+      out.y = trail[0].y;
+      return out;
+    }
+    if (dist <= this.trailAcc) {
+      const t = this.trailAcc > 1e-6 ? clamp(dist / this.trailAcc, 0, 1) : 0;
+      out.x = trail[0].x + (trail[1].x - trail[0].x) * t;
+      out.y = trail[0].y + (trail[1].y - trail[0].y) * t;
+      return out;
+    }
+    const spacing = this.trailSpacing;
+    const t = (dist - this.trailAcc) / spacing;
+    const idx = Math.floor(t);
+    const i0 = 1 + idx;
+    if (i0 >= trail.length - 1) {
+      const last = trail[trail.length - 1];
+      out.x = last.x;
+      out.y = last.y;
+      return out;
+    }
+    const f = t - idx;
+    const a = trail[i0];
+    const b = trail[i0 + 1];
+    out.x = a.x + (b.x - a.x) * f;
+    out.y = a.y + (b.y - a.y) * f;
+    return out;
+  }
+
+  /** Total sampled path length currently available in the trail (capped). */
+  get availableTrailLength(): number {
+    if (this.trail.length < 2) return 0;
+    return this.trailAcc + (this.trail.length - 2) * this.trailSpacing;
+  }
+
+  /** Sample the body from `from` to `to` (default: whole body) at `step` spacing. */
+  sampleBody(step: number, from: number, to: number, out: TrailPoint[]): TrailPoint[] {
+    out.length = 0;
+    const end = Math.min(to, this.availableTrailLength - 1e-6);
+    const p: TrailPoint = { x: 0, y: 0 };
+    if (end < 0) return out;
+    let d = from;
+    for (; d < end; d += step) {
+      this.getPointAt(d, p);
+      out.push({ x: p.x, y: p.y });
+    }
+    this.getPointAt(end, p);
+    out.push({ x: p.x, y: p.y });
+    return out;
+  }
+
+  /** Shortest angle from the head heading to a point. */
+  angleTo(x: number, y: number): number {
+    return Math.atan2(y - this.y, x - this.x);
+  }
+
+  /** Absolute heading difference to a point (0..PI). */
+  bearingTo(x: number, y: number): number {
+    return Math.abs(angleDifference(this.angle, this.angleTo(x, y)));
+  }
+}

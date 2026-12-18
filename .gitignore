@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-ssr
+.vite
+test-results
+playwright-report
+blob-report
+perf-report
+*.log
+.DS_Store
+Thumbs.db

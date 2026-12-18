@@ -1,0 +1,61 @@
+# TODO — Snake Arena
+
+Status as of 2026-12-18. `[x]` = done and verified in this workspace. `[ ]` = not done or not verified.
+
+## Core game
+
+- [x] Phaser 4 + TypeScript + Vite project, `base: './'` build
+- [x] 4000 × 4000 arena with grid and visible walls
+- [x] Player movement: fixed 60 Hz step, 160 / 240 speed, 180°/s turn limit
+- [x] Trail-based body following, progressive growth, soft 420 / hard 600 limits
+- [x] Food: normal, large, death drops, boost drops; population 900 with hard cap; pooling
+- [x] Collisions: wall, enemy body, own body (safe neck distance), head-on; swept check for fast heads
+- [x] Elimination, killer credit, capped drops, bot respawn with clearance
+- [x] Boost: 1.5× speed, length cost, drops, minimum length guard
+- [x] Score, match result, restart, return to menu
+
+## AI
+
+- [x] Exactly 12 bots at match start
+- [x] Personalities: Aggressor, Tactician, Opportunist (shuffled each match)
+- [x] Difficulty Easy / Normal / Hard from the main menu (decision quality only, same physics)
+- [x] FSM + utility + hysteresis, predictive avoidance, interception, escape, wall avoidance
+- [x] Finite local perception through spatial queries
+- [x] Headless AI metrics and automated validation
+
+## Controls and UI
+
+- [x] Floating virtual joystick (sensitivity, dead zone, left-handed)
+- [x] Separate hold-to-boost button, multi-touch with joystick
+- [x] Portrait and landscape layouts, rotation mid-match
+- [x] Desktop: WASD / arrows, mouse steering, Space boost, Esc pause
+- [x] Main menu with snake preview, difficulty, best score, skins, settings
+- [x] HUD: score, length, time, pause, minimap (nearby enemies), boost meter
+- [x] Pause menu, game-over screen (score, max length, survival time, eliminations, personal best, new best badge)
+- [x] Settings: sound, vibration, minimap, left-handed, sensitivity, visual quality
+- [x] Audio effects and optional vibration
+- [x] PWA icons
+
+## Saving and PWA
+
+- [x] Versioned, validated LocalStorage save with corruption recovery and memory fallback
+- [x] Manifest, icons, service worker with versioned cache and update toast
+- [x] Offline play verified on the production build (desktop and portrait emulation)
+- [x] Offline persistence of score and settings verified
+
+## Quality
+
+- [x] Vitest: 84/84 pass (unit, integration, AI)
+- [x] Playwright: desktop 12/12, portrait 8/8, landscape 7/7 pass
+- [x] Stress: 20 bots, long bodies, dense food; endurance 5 simulated minutes
+- [x] Autopilot browser play test passed
+- [x] Production build passes, tsc clean
+- [x] README, DEVELOPMENT_LOG, QA report, performance report, known limitations
+
+## Remaining
+
+- [ ] Push repository to GitHub and deploy the Pages workflow; verify the live URL
+- [ ] Test on real Android and iOS devices (multi-touch, rotation, backgrounding, audio unlock)
+- [ ] Test in Firefox and Safari
+- [ ] Optional: music track and music toggle (currently no music)
+- [ ] Optional: confirm Canvas fallback rendering behaviour (Phaser `AUTO` currently resolves to WebGL in tests)

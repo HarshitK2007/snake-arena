@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b1220" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="description" content="Snake Arena - a single-player snake survival arcade game. Grow, boost, outmaneuver 12 AI snakes." />
+    <title>Snake Arena</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Phaser canvas mounts here -->
+      <div id="game" aria-label="Snake Arena game area"></div>
+
+      <!-- Gameplay HUD -->
+      <div id="hud" class="hud hidden" aria-live="off">
+        <div class="hud-top">
+          <div class="hud-stats">
+            <div class="stat">
+              <span class="stat-label">Score</span>
+              <span class="stat-value" id="hud-score">0</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">Length</span>
+              <span class="stat-value" id="hud-length">0</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">Time</span>
+              <span class="stat-value" id="hud-time">0:00</span>
+            </div>
+          </div>
+          <div class="hud-right">
+            <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause game" title="Pause (Esc)">
+              <span class="pause-icon" aria-hidden="true"></span>
+            </button>
+            <div id="minimap-wrap" class="minimap-wrap">
+              <canvas id="minimap" width="132" height="132" aria-label="Minimap"></canvas>
+            </div>
+            <div class="boost-meter" id="boost-meter" aria-label="Boost available">
+              <span class="boost-label">Boost</span>
+              <div class="boost-bar"><div id="boost-fill" class="boost-fill"></div></div>
+            </div>
+          </div>
+        </div>
+        <div id="hud-hint" class="hud-hint">Steer with the left side · hold BOOST to speed up</div>
+      </div>
+
+      <!-- Floating joystick -->
+      <div id="joystick-base" class="joystick-base" aria-hidden="true">
+        <div id="joystick-knob" class="joystick-knob"></div>
+      </div>
+
+      <!-- Dedicated boost button -->
+      <button id="btn-boost" class="boost-btn" type="button" aria-label="Hold to boost">BOOST</button>
+
+      <!-- Menu / pause / game-over / settings overlays -->
+      <div id="screens" class="screens">
+        <!-- MAIN MENU -->
+        <section id="screen-menu" class="screen">
+          <div class="panel menu-panel">
+            <div class="brand">
+              <h1 class="title">SNAKE<span>ARENA</span></h1>
+              <p class="tagline">Grow. Outsmart. Survive.</p>
+            </div>
+
+            <div class="snake-preview" aria-hidden="true">
+              <div class="preview-track">
+                <span class="seg s1"></span>
+                <span class="seg s2"></span>
+                <span class="seg s3"></span>
+                <span class="seg s4"></span>
+                <span class="seg s5"></span>
+                <span class="seg s6"></span>
+                <span class="seg head">
+                  <i class="eye e1"></i><i class="eye e2"></i>
+                </span>
+              </div>
+            </div>
+
+            <div class="difficulty" role="radiogroup" aria-label="Difficulty">
+              <button class="diff-btn" data-difficulty="easy" type="button" role="radio" aria-checked="false">Easy</button>
+              <button class="diff-btn" data-difficulty="normal" type="button" role="radio" aria-checked="true">Normal</button>
+              <button class="diff-btn" data-difficulty="hard" type="button" role="radio" aria-checked="false">Hard</button>
+            </div>
+            <p id="difficulty-hint" class="hint">Balanced rivals. A fair fight.</p>
+
+            <button id="btn-play" class="btn primary big" type="button">Play</button>
+
+            <div class="best-row">
+              <span class="best-label">Best score</span>
+              <span id="menu-best" class="best-value">0</span>
+            </div>
+
+            <div class="skins" id="menu-skins" aria-label="Snake color"></div>
+
+            <button id="btn-settings" class="btn ghost" type="button">Settings</button>
+            <p class="controls-hint">
+              <span class="desktop-hint">WASD / arrows / mouse to steer · Space to boost · Esc to pause</span>
+              <span class="touch-hint">Touch and drag anywhere to steer · hold BOOST</span>
+            </p>
+          </div>
+        </section>
+
+        <!-- PAUSE -->
+        <section id="screen-pause" class="screen hidden">
+          <div class="panel small-panel">
+            <h2 class="panel-title">Paused</h2>
+            <button id="btn-resume" class="btn primary" type="button">Resume</button>
+            <button id="btn-restart" class="btn" type="button">Restart</button>
+            <button id="btn-pause-settings" class="btn" type="button">Settings</button>
+            <button id="btn-pause-menu" class="btn ghost" type="button">Main menu</button>
+          </div>
+        </section>
+
+        <!-- GAME OVER -->
+        <section id="screen-gameover" class="screen hidden">
+          <div class="panel small-panel">
+            <h2 class="panel-title" id="go-title">Eliminated</h2>
+            <p class="go-reason" id="go-reason"></p>
+            <div class="go-score-wrap">
+              <span class="go-score" id="go-score">0</span>
+              <span id="go-newbest" class="badge hidden">New best!</span>
+            </div>
+            <div class="result-grid">
+              <div class="result-item">
+                <span class="result-label">Max length</span>
+                <span class="result-value" id="go-length">0</span>
+              </div>
+              <div class="result-item">
+                <span class="result-label">Survived</span>
+                <span class="result-value" id="go-time">0:00</span>
+              </div>
+              <div class="result-item">
+                <span class="result-label">Eliminations</span>
+                <span class="result-value" id="go-kills">0</span>
+              </div>
+              <div class="result-item">
+                <span class="result-label">Personal best</span>
+                <span class="result-value" id="go-best">0</span>
+              </div>
+            </div>
+            <p id="go-unlock" class="unlock-note hidden"></p>
+            <button id="btn-again" class="btn primary" type="button">Play again</button>
+            <button id="btn-go-menu" class="btn ghost" type="button">Main menu</button>
+          </div>
+        </section>
+
+        <!-- SETTINGS -->
+        <section id="screen-settings" class="screen hidden">
+          <div class="panel settings-panel">
+            <h2 class="panel-title">Settings</h2>
+            <div class="settings-list">
+              <label class="setting-row">
+                <span>Sound effects</span>
+                <input type="checkbox" id="set-sound" class="toggle" />
+              </label>
+              <label class="setting-row">
+                <span>Vibration</span>
+                <input type="checkbox" id="set-vibration" class="toggle" />
+              </label>
+              <label class="setting-row">
+                <span>Minimap</span>
+                <input type="checkbox" id="set-minimap" class="toggle" />
+              </label>
+              <label class="setting-row">
+                <span>Left-handed layout</span>
+                <input type="checkbox" id="set-lefthanded" class="toggle" />
+              </label>
+              <div class="setting-row column">
+                <div class="setting-head">
+                  <span>Joystick sensitivity</span>
+                  <span id="set-sens-value" class="setting-value">1.0×</span>
+                </div>
+                <input type="range" id="set-sensitivity" class="slider" min="0.5" max="1.5" step="0.05" value="1" />
+              </div>
+              <div class="setting-row column">
+                <div class="setting-head">
+                  <span>Visual quality</span>
+                </div>
+                <div class="segmented" role="radiogroup" aria-label="Visual quality">
+                  <button class="seg-btn" data-quality="low" type="button">Low</button>
+                  <button class="seg-btn" data-quality="medium" type="button">Medium</button>
+                  <button class="seg-btn" data-quality="high" type="button">High</button>
+                </div>
+              </div>
+            </div>
+            <button id="btn-settings-back" class="btn primary" type="button">Back</button>
+          </div>
+        </section>
+      </div>
+
+      <div id="toast" class="toast hidden" role="status"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
