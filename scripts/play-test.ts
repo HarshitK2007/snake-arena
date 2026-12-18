@@ -73,10 +73,15 @@ const decideFn = () => {
       if (c.snakeId === p.id && c.distFromHead < 120) continue;
       return false;
     }
-    const snakes = sim.querySnakes(ax, ay, radius, []);
+    // Enemy heads: check now and where they will be in 0.35 s / 0.7 s.
+    const snakes = sim.querySnakes(ax, ay, radius + 240, []);
     for (const s of snakes) {
       if (s.id === p.id) continue;
-      return false;
+      for (const t of [0, 0.35, 0.7]) {
+        const hx = s.x + Math.cos(s.angle) * s.speed * t;
+        const hy = s.y + Math.sin(s.angle) * s.speed * t;
+        if (Math.hypot(hx - ax, hy - ay) < radius + s.radius + 26) return false;
+      }
     }
     return true;
   };
@@ -96,30 +101,31 @@ const decideFn = () => {
       target = a;
     }
   }
-  // If the straight path to the target is blocked, steer around toward the target.
-  let candidates: number[] = [];
-  if (target !== null) candidates = [target, target + 0.45, target - 0.45, target + 0.9, target - 0.9];
-  candidates.push(p.angle + 0.5, p.angle - 0.5, p.angle + 1.0, p.angle - 1.0);
   // Centre pull near walls.
   const nearWall = p.x < 240 || p.x > W - 240 || p.y < 240 || p.y > H - 240;
-  if (nearWall) {
-    const toC = Math.atan2(H / 2 - p.y, W / 2 - p.x);
-    candidates.unshift(toC, toC + 0.4, toC - 0.4);
-  }
-  let chosen: number | null = null;
-  for (const a of candidates) {
-    const step = wrap(a - p.angle);
-    const lim = 0.85;
-    const clamped = p.angle + Math.max(-lim, Math.min(lim, step));
-    if (ahead(clamped, 85, 40) && ahead(clamped, 150, 34)) {
-      chosen = clamped;
-      break;
+  const goalAngle: number = target !== null ? target : nearWall ? Math.atan2(H / 2 - p.y, W / 2 - p.x) : p.angle;
+  // How far the snake can drive along a heading before something is in the way.
+  const clearance = (angle: number): number => {
+    for (let d = 40; d <= 340; d += 20) if (!ahead(angle, d, 34)) return d;
+    return 360;
+  };
+  // Try headings around the goal, from straight to a hard turn to either side.
+  // Pick the one with the most free road; small turns win ties.
+  const offsets = [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2];
+  let chosen = wrap(goalAngle + Math.PI); // last resort: reverse
+  let bestValue = -Infinity;
+  for (const off of offsets) {
+    const a = wrap(goalAngle + off);
+    const value = clearance(a) - Math.abs(off) * 8;
+    if (value > bestValue) {
+      bestValue = value;
+      chosen = a;
     }
   }
-  const steer: number = chosen === null ? p.angle + 0.65 : chosen; // emergency turn
+  const steer: number = chosen;
   const straight = target !== null && Math.abs(wrap(steer - (target as number))) < 0.25;
   let wantBoost = false;
-  if (straight && p.length > 46 && bestScore > 200 && ahead(steer, 140, 44) && ahead(steer, 220, 40)) {
+  if (straight && p.length > 46 && bestScore > 200 && ahead(steer, 160, 44) && ahead(steer, 300, 40)) {
     wantBoost = true;
   }
   api.setPlayerInput(steer, wantBoost);
@@ -130,6 +136,8 @@ while (Date.now() - t0 < DURATION_MS) {
   const elapsed = Date.now() - t0;
   // Pause / resume check at 12 s.
   if (!pausedOk && elapsed > 12_000) {
+    const cur = await page.evaluate(() => (window as any).__snakeArena.getState());
+    if (cur.simState !== 'running') continue; // dead: restart first, check next tick
     await page.keyboard.press('Escape');
     await page.waitForTimeout(450);
     const s1 = await page.evaluate(() => (window as any).__snakeArena.getState());
@@ -143,8 +151,18 @@ while (Date.now() - t0 < DURATION_MS) {
     console.log(`pause/resume check: ${pausedOk ? 'OK' : 'FAILED'} (${s1.simState}, ${s2.simTime} vs ${tA}, ${s3.simState})`);
     continue;
   }
-  // Rotate during the run at 22 s: desktop -> portrait -> back.
+  // Rotate during the run at 22 s: desktop -> portrait -> back. The autopilot
+  // cannot steer for ~2.5 s while the viewport changes, so give the player
+  // invincibility and steer toward the arena center first.
   if (pausedOk && !rotateOk && elapsed > 22_000) {
+    await page.evaluate(() => {
+      const api = (window as any).__snakeArena;
+      const sim = api.sim;
+      const p = sim.player;
+      const toC = Math.atan2(sim.arena.height / 2 - p.y, sim.arena.width / 2 - p.x);
+      api.setPlayerInput(toC, false);
+      api.grantAbility('invincible');
+    });
     const before = await page.evaluate(() => (window as any).__snakeArena.getState());
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(1600);

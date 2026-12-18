@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
-import type { GameConfig } from '../config';
+import { ABILITY_COLORS, type GameConfig } from '../config';
 import { clamp, damp } from '../core/math';
 import type { PerfMonitor } from '../perf/PerfMonitor';
 import { MinimapRenderer } from '../render/MinimapRenderer';
 import type { TrailPoint } from '../snake/Snake';
 import type { VisualQuality } from '../storage/SaveManager';
-import type { HudState } from '../ui/UIManager';
+import type { HudAbility, HudState } from '../ui/UIManager';
 import type { Food } from '../world/FoodManager';
+import type { Powerup } from '../world/PowerupManager';
 import type { SimEvent, Simulation } from '../world/Simulation';
 import type { InputState } from '../input/InputManager';
 
@@ -61,8 +62,10 @@ const MAX_PARTICLES = 140;
 export class ArenaScene extends Phaser.Scene {
   private gridGfx!: Phaser.GameObjects.Graphics;
   private foodGfx!: Phaser.GameObjects.Graphics;
+  private powerGfx!: Phaser.GameObjects.Graphics;
   private snakeGfx!: Phaser.GameObjects.Graphics;
   private fxGfx!: Phaser.GameObjects.Graphics;
+  private powerScratch: Powerup[] = [];
 
   private accumulator = 0;
   private camX = 0;
@@ -97,6 +100,7 @@ export class ArenaScene extends Phaser.Scene {
 
     this.gridGfx = this.add.graphics().setDepth(0);
     this.foodGfx = this.add.graphics().setDepth(1);
+    this.powerGfx = this.add.graphics().setDepth(1.5);
     this.snakeGfx = this.add.graphics().setDepth(2);
     this.fxGfx = this.add.graphics().setDepth(3);
     this.drawGrid();
@@ -133,6 +137,7 @@ export class ArenaScene extends Phaser.Scene {
     for (const p of this.particles) p.active = false;
     this.rings.length = 0;
     if (this.fxGfx) this.fxGfx.clear();
+    if (this.powerGfx) this.powerGfx.clear();
   }
 
   private drawGrid(): void {
@@ -244,6 +249,16 @@ export class ArenaScene extends Phaser.Scene {
         if (ev.isPlayer) {
           if (typeof this.cameras.main.shake === 'function') this.cameras.main.shake(150, 0.006);
         }
+      } else if (ev.type === 'powerup') {
+        // Burst of sparks in the ability colour.
+        const color = ABILITY_COLORS[ev.kind];
+        for (let k = 0; k < 7; k++) {
+          const a = (Math.PI * 2 * k) / 7;
+          const sp = 45 + Math.random() * 30;
+          this.spawnParticle(ev.x, ev.y, Math.cos(a) * sp, Math.sin(a) * sp, 0.35, 3, color);
+        }
+      } else if (ev.type === 'shieldBreak') {
+        this.rings.push({ x: ev.x, y: ev.y, life: 0.4, maxLife: 0.4, maxR: 62, color: ABILITY_COLORS.shield, width: 3 });
       } else if (ev.type === 'food' && ev.isPlayer) {
         const head = sim.player;
         const color = ev.kind === 'large' ? 0xfde047 : head.palette.head;
@@ -340,8 +355,51 @@ export class ArenaScene extends Phaser.Scene {
 
     const quality = this.host.getQuality();
     this.drawFood(timeMs, vx0, vy0, vx1, vy1, quality);
+    this.drawPowerups(timeMs, vx0, vy0, vx1, vy1, quality);
     this.drawSnakes(vx0, vy0, vx1, vy1, quality);
     this.drawFx(dt);
+  }
+
+  /** Ability pickups: a glowing disc with a small glyph per ability kind. */
+  private drawPowerups(timeMs: number, vx0: number, vy0: number, vx1: number, vy1: number, quality: VisualQuality): void {
+    const g = this.powerGfx;
+    g.clear();
+    const pickups = this.host.sim.powerups.queryRect(vx0, vy0, vx1, vy1, this.powerScratch);
+    const t = timeMs / 1000;
+    for (let i = 0; i < pickups.length; i++) {
+      const p = pickups[i];
+      const c = ABILITY_COLORS[p.kind];
+      const pulse = quality === 'low' ? 1 : 1 + 0.09 * Math.sin(t * 4.2 + p.phase);
+      const r = p.radius * pulse;
+      const x = p.x;
+      const y = p.y;
+      // Soft halo, dark core, bright ring.
+      g.fillStyle(c, 0.16);
+      g.fillCircle(x, y, r * 1.75);
+      g.fillStyle(0x0b1220, 0.82);
+      g.fillCircle(x, y, r);
+      g.lineStyle(2.2, c, 0.95);
+      g.strokeCircle(x, y, r);
+      g.fillStyle(c, 1);
+      switch (p.kind) {
+        case 'speed': // lightning bolt from two triangles
+          g.fillTriangle(x + 0.34 * r, y - 0.6 * r, x - 0.34 * r, y + 0.06 * r, x + 0.08 * r, y + 0.06 * r);
+          g.fillTriangle(x - 0.3 * r, y + 0.6 * r, x + 0.3 * r, y - 0.06 * r, x - 0.1 * r, y - 0.06 * r);
+          break;
+        case 'double': // three fruit dots
+          g.fillCircle(x - 0.3 * r, y + 0.08 * r, 0.24 * r);
+          g.fillCircle(x + 0.3 * r, y + 0.08 * r, 0.24 * r);
+          g.fillCircle(x, y - 0.28 * r, 0.22 * r);
+          break;
+        case 'shield': // diamond
+          g.fillTriangle(x, y - 0.52 * r, x + 0.44 * r, y, x - 0.44 * r, y);
+          g.fillTriangle(x, y + 0.52 * r, x + 0.44 * r, y, x - 0.44 * r, y);
+          break;
+        case 'invincible': // star-like triangle
+          g.fillTriangle(x, y - 0.5 * r, x + 0.48 * r, y + 0.36 * r, x - 0.48 * r, y + 0.36 * r);
+          break;
+      }
+    }
   }
 
   private drawFood(timeMs: number, vx0: number, vy0: number, vx1: number, vy1: number, quality: VisualQuality): void {
@@ -399,30 +457,32 @@ export class ArenaScene extends Phaser.Scene {
       const count = bxs.length;
 
       const pal = s.palette;
+      // Invincible snakes turn into a see-through ghost.
+      const ghost = s.isInvincible;
 
       // Player outline: a light rim makes the player easy to pick out.
       if (s.isPlayer) {
-        g.fillStyle(0xf8fafc, 0.92);
+        g.fillStyle(0xf8fafc, ghost ? 0.4 : 0.92);
         for (let i = count - 1; i >= 0; i--) g.fillCircle(bxs[i], bys[i], r + 2.4);
       }
 
       // Body.
-      g.fillStyle(pal.body, 1);
+      g.fillStyle(pal.body, ghost ? 0.45 : 1);
       for (let i = count - 1; i >= 0; i--) g.fillCircle(bxs[i], bys[i], r);
 
       // Darker belly stripe for a bit of texture.
       if (quality !== 'low') {
-        g.fillStyle(pal.bodyDark, 0.55);
+        g.fillStyle(pal.bodyDark, ghost ? 0.25 : 0.55);
         for (let i = 2; i < count; i += 3) g.fillCircle(bxs[i], bys[i], r * 0.48);
       }
 
       // Head.
       const hx = s.x;
       const hy = s.y;
-      g.fillStyle(pal.head, 1);
+      g.fillStyle(pal.head, ghost ? 0.6 : 1);
       g.fillCircle(hx, hy, r * 1.14);
       if (s.isPlayer) {
-        g.lineStyle(2.4, 0xf8fafc, 0.95);
+        g.lineStyle(2.4, 0xf8fafc, ghost ? 0.45 : 0.95);
         g.strokeCircle(hx, hy, r * 1.14 + 1.8);
       }
 
@@ -441,6 +501,28 @@ export class ArenaScene extends Phaser.Scene {
         g.fillCircle(ex, ey, eyeR);
         g.fillStyle(0x0b1220, 1);
         g.fillCircle(ex + fx * eyeR * 0.35, ey + fy * eyeR * 0.35, eyeR * 0.52);
+      }
+
+      // Ability rings around the head.
+      let ring = r * 1.14 + 3.4;
+      if (s.shield) {
+        g.lineStyle(2.6, ABILITY_COLORS.shield, 0.95);
+        g.strokeCircle(hx, hy, ring);
+        ring += 4;
+      }
+      if (ghost) {
+        g.lineStyle(2.2, ABILITY_COLORS.invincible, 0.9);
+        g.strokeCircle(hx, hy, ring);
+        ring += 4;
+      }
+      if (s.hasSpeed) {
+        g.lineStyle(2, ABILITY_COLORS.speed, 0.9);
+        g.strokeCircle(hx, hy, ring);
+        ring += 4;
+      }
+      if (s.hasDoubleFood) {
+        g.lineStyle(2, ABILITY_COLORS.double, 0.9);
+        g.strokeCircle(hx, hy, ring);
       }
     }
   }
@@ -500,7 +582,12 @@ export class ArenaScene extends Phaser.Scene {
       const denom = Math.max(1, cfg.snake.startLength - cfg.snake.minLength - cfg.boost.minExcess);
       const boostFraction = clamp((player.length - cfg.snake.minLength - cfg.boost.minExcess) / denom, 0, 1);
       const timeSec = Math.floor(player.stats.timeAlive);
-      host.setHud({ score, length, time: timeSec, boostFraction, boosting: player.boosting && player.alive });
+      const abilities: HudAbility[] = [];
+      if (player.speedTimer > 0) abilities.push({ kind: 'speed', time: player.speedTimer });
+      if (player.doubleFoodTimer > 0) abilities.push({ kind: 'double', time: player.doubleFoodTimer });
+      if (player.shield) abilities.push({ kind: 'shield', time: null });
+      if (player.invincibleTimer > 0) abilities.push({ kind: 'invincible', time: player.invincibleTimer });
+      host.setHud({ score, length, time: timeSec, boostFraction, boosting: player.boosting && player.alive, abilities });
     }
 
     this.minimapTimer -= dt;

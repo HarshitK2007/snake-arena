@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AIController } from '../../src/ai/AIController';
 import { runHeadlessBatch, runHeadlessMatch } from '../../src/ai/aiSimulation';
-import type { AISensor, SensedCircle, SensedFood, SensedSnake } from '../../src/ai/types';
+import type { AISensor, SensedCircle, SensedFood, SensedPowerup, SensedSnake } from '../../src/ai/types';
 import { createConfig, DIFFICULTY, PERSONALITIES, SNAKE_PALETTES, type DifficultyId, type PersonalityId } from '../../src/config';
 import { distance } from '../../src/core/math';
 import { Snake } from '../../src/snake/Snake';
@@ -16,6 +16,7 @@ class FakeSensor implements AISensor {
   snakes: SensedSnake[] = [];
   circles: SensedCircle[] = [];
   foods: SensedFood[] = [];
+  powerups: SensedPowerup[] = [];
   foodId = 1;
 
   querySnakes(x: number, y: number, radius: number, out: SensedSnake[]): SensedSnake[] {
@@ -31,6 +32,11 @@ class FakeSensor implements AISensor {
   queryFood(x: number, y: number, radius: number, out: SensedFood[]): SensedFood[] {
     out.length = 0;
     for (const f of this.foods) if (distance(x, y, f.x, f.y) <= radius) out.push(f);
+    return out;
+  }
+  queryPowerups(x: number, y: number, radius: number, out: SensedPowerup[]): SensedPowerup[] {
+    out.length = 0;
+    for (const p of this.powerups) if (distance(x, y, p.x, p.y) <= radius) out.push(p);
     return out;
   }
 }

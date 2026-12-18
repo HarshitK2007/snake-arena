@@ -37,6 +37,12 @@
               <span class="stat-label">Time</span>
               <span class="stat-value" id="hud-time">0:00</span>
             </div>
+            <div id="ability-bar" class="ability-bar" aria-label="Active abilities">
+              <span id="ab-speed" class="ab-chip speed hidden"><i></i><span id="ab-speed-text" class="ab-text">Speed</span></span>
+              <span id="ab-double" class="ab-chip double hidden"><i></i><span id="ab-double-text" class="ab-text">2× Food</span></span>
+              <span id="ab-shield" class="ab-chip shield hidden"><i></i><span id="ab-shield-text" class="ab-text">Shield</span></span>
+              <span id="ab-invincible" class="ab-chip invincible hidden"><i></i><span id="ab-invincible-text" class="ab-text">Invincible</span></span>
+            </div>
           </div>
           <div class="hud-right">
             <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause game" title="Pause (Esc)">
@@ -106,6 +112,7 @@
             <p class="controls-hint">
               <span class="desktop-hint">WASD / arrows / mouse to steer · Space to boost · Esc to pause</span>
               <span class="touch-hint">Touch and drag anywhere to steer · hold BOOST</span>
+              <span class="powerup-hint">Grab glowing pickups: Speed, 2× Food, Shield, Invincible</span>
             </p>
           </div>
         </section>

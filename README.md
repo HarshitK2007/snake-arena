@@ -1,6 +1,6 @@
 # Snake Arena
 
-A single-player, mobile-first snake survival arcade game. Grow, boost, outsmart **12 AI snakes** and survive in a 4000 × 4000 arena. Runs fully in the browser, works offline as an installable PWA, and keeps all data on the device.
+A single-player, mobile-first snake survival arcade game. Grow, boost, grab ability pickups, outsmart **12 AI snakes** and survive in a 3000 × 3000 arena. Runs fully in the browser, works offline as an installable PWA, and keeps all data on the device.
 
 **Play online:** https://harshitk2007.github.io/snake-arena/
 
@@ -13,13 +13,25 @@ Built with **Phaser 4**, **TypeScript**, **Vite**, **Vitest** and **Playwright**
 - **Touch (phones and tablets):** touch and drag anywhere on the play field to steer with the floating joystick. Hold the **BOOST** button with a second finger to speed up.
 - **Desktop:** `W A S D` or arrow keys, or move the mouse to steer. Hold `Space` to boost. `Esc` or `P` to pause.
 
-Boost is 1.5× faster but burns length over time and leaves small food drops behind. You cannot boost below the minimum length. Kill rivals by making their heads hit your body, then collect the food they drop.
+Base speed is 200 units/s and a snake can turn 340° per second, so turns are quick. Boost is 1.5× faster but burns length over time and leaves small food drops behind. You cannot boost below the minimum length. Kill rivals by making their heads hit your body, then collect the food they drop.
+
+### Abilities
+
+Glowing ability pickups appear on the map. Touch one to get its ability at once (the AI snakes can collect and use them too):
+
+- **Speed** (yellow bolt): move 1.6× faster for 6 seconds, for free (no length cost, stacks with boost).
+- **2× Food** (orange dots): every food gives twice the growth and score for 10 seconds.
+- **Shield** (blue diamond): blocks the next deadly hit (wall, body or head-on). It breaks on that touch and gives 0.7 seconds to get away.
+- **Invincible** (purple triangle): for 5 seconds you pass through all snakes and cannot die at the walls (the snake is clamped inside the arena and drawn as a ghost).
+
+Active abilities are shown as chips with a countdown under the HUD. Uncollected pickups move to a new spot after 30 seconds.
 
 ## Features
 
 - 12 autonomous AI opponents with three personalities (**Aggressor**, **Tactician**, **Opportunist**) and three difficulty levels (**Easy**, **Normal**, **Hard**).
 - Fixed 60 Hz simulation, spatial hash broad phase, object pooling, swept collision checks for fast movement.
 - Smooth trail-based snake bodies, progressive growth with soft and hard length limits.
+- Four ability pickups (Speed, 2× Food, Shield, Invincible) with timers, shield break, ghost rendering and HUD countdown chips. Bots use pickups too.
 - Virtual joystick (floating, adjustable sensitivity, left-handed layout), multi-touch boost button, portrait and landscape layouts.
 - Main menu, HUD, minimap (nearby enemies only), pause, game-over screen with new-record badge, settings.
 - Local WebAudio sound effects (no audio files) and optional vibration.
@@ -40,7 +52,7 @@ bun run preview    # serve the production build on http://127.0.0.1:4173
 ## Tests and tools
 
 ```bash
-bun run test            # Vitest: unit, integration and headless AI tests (84 tests)
+bun run test            # Vitest: unit, integration and headless AI tests (101 tests)
 bun run test:e2e        # Playwright: desktop, mobile portrait, mobile landscape, offline PWA
 bun run scripts/ai-metrics.ts normal 60 3   # AI behaviour metrics (difficulty, seconds, seeds)
 bun run scripts/stress-test.ts              # 12/20-opponent stress and 5-minute endurance run
@@ -64,6 +76,7 @@ src/
   world/Simulation.ts      match lifecycle, collisions, elimination, respawns
   world/Arena.ts           arena bounds and safe-spawn helpers
   world/FoodManager.ts     food pooling, spawning, spatial hash
+  world/PowerupManager.ts  ability pickup pooling, spawning, lifetime and spacing
   ai/AIController.ts       perception, FSM + utility decisions, predictive steering
   ai/aiSimulation.ts       headless match runner and metrics
   input/InputManager.ts    joystick, boost button, keyboard, mouse
@@ -86,12 +99,13 @@ scripts/                   AI metrics, stress test, play test, icon generator
 
 All gameplay numbers live in `src/config.ts` and are passed through `createConfig(overrides)`:
 
-- `snake`: speeds (160 / 240), turn rate (180°/s), start / min length (40 / 20), soft / hard length limits (420 / 600), growth curve, trail spacing, collision radius.
+- `snake`: speeds (200 / 300), turn rate (340°/s), start / min length (40 / 20), soft / hard length limits (420 / 600), growth curve, trail spacing, collision radius.
 - `boost`: length cost and drop interval.
-- `food`: target population (900), hard cap, spawn rate, growth values, death and boost drops.
+- `food`: target population (1200), hard cap, spawn rate, growth values, death and boost drops.
+- `abilities`: pickup kinds, multipliers, durations, shield grace time, pickup radius, count on the map (6 max, 4 at start), respawn interval and lifetime, spawn weights.
 - `bots`: count (12), respawn delays, spawn clearance distances.
 - `ai`: perception radius, think intervals, difficulty and personality parameters.
-- `camera`, `sim`, `scoring`, `arena`, `render`: view size, 60 Hz step, score weights, arena size, quality tiers.
+- `camera`, `sim`, `scoring`, `arena`, `render`: view size, 60 Hz step, score weights, arena size (3000 × 3000), quality tiers.
 - `DIFFICULTY` and `PERSONALITIES`: decision-quality parameters only. Bots use exactly the same physics as the player.
 
 ## Offline and PWA

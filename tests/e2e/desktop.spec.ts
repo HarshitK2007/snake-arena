@@ -291,4 +291,61 @@ test.describe('Desktop', () => {
     expect(scroll).toEqual({ x: 0, y: 0 });
     err.expectNoErrors();
   });
+
+  test('abilities: HUD chips, speed boost, shield breaks once, invincible survives the wall', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await startGame(page);
+    const start = await getState(page);
+    expect(start.powerups).toBeGreaterThanOrEqual(3); // pickups on the map at match start
+    for (const id of ['#ab-speed', '#ab-double', '#ab-shield', '#ab-invincible']) {
+      await expect(page.locator(id)).toBeHidden();
+    }
+
+    // Grant all abilities through the debug hook (same code path as pickup collection).
+    await page.evaluate(() => {
+      const api = (window as unknown as { __snakeArena: { grantAbility(k: string): void } }).__snakeArena;
+      for (const k of ['speed', 'double', 'shield', 'invincible']) api.grantAbility(k);
+    });
+    await page.waitForTimeout(250);
+    const s = await getState(page);
+    expect(s.abilities.speed).toBeGreaterThan(5);
+    expect(s.abilities.double).toBeGreaterThan(9);
+    expect(s.abilities.invincible).toBeGreaterThan(4);
+    expect(s.abilities.shield).toBe(true);
+    await expect(page.locator('#ab-speed')).toBeVisible();
+    await expect(page.locator('#ab-speed-text')).toContainText('Speed');
+    await expect(page.locator('#ab-double-text')).toContainText('2× Food');
+    await expect(page.locator('#ab-shield')).toBeVisible();
+    await expect(page.locator('#ab-invincible')).toBeVisible();
+    await page.screenshot({ path: 'test-results/shots/desktop-abilities.png' });
+
+    // Speed ability: covers clearly more than normal speed over 0.5 s (normal = 100 units).
+    const before = await getState(page);
+    await page.waitForTimeout(500);
+    const after = await getState(page);
+    const moved = Math.hypot(after.x - before.x, after.y - before.y);
+    expect(moved).toBeGreaterThan(125);
+
+    // Wait for invincibility to end, then drive into the left wall on purpose.
+    await waitForState(page, (st) => st.abilities.invincible === 0, 8000);
+    await page.evaluate(() => {
+      const api = (window as unknown as {
+        __snakeArena: { sim: { player: { x: number; y: number; angle: number } }; setPlayerInput(a: number, b: boolean): void };
+      }).__snakeArena;
+      api.sim.player.x = 40;
+      api.sim.player.y = 1500;
+      api.sim.player.angle = Math.PI;
+      api.setPlayerInput(Math.PI, false);
+    });
+    // The shield absorbs the wall hit: still alive, shield gone, grace time running.
+    const broke = await waitForState(page, (st) => st.abilities.shield === false, 4000);
+    expect(broke.alive).toBe(true);
+    expect(broke.abilities.invincible).toBeGreaterThan(0);
+    await expect(page.locator('#ab-shield')).toBeHidden();
+    // The next wall hit, after the grace time, is lethal.
+    await expect(page.locator('#screen-gameover')).toBeVisible({ timeout: 4000 });
+    err.expectNoErrors();
+  });
 });

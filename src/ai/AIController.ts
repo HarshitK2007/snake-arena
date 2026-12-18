@@ -9,7 +9,7 @@ import {
 } from '../core/math';
 import { Rng } from '../core/rng';
 import type { Snake } from '../snake/Snake';
-import { AI_STATES, type AIState, type AISensor, type SensedCircle, type SensedFood, type SensedSnake } from './types';
+import { AI_STATES, type AIState, type AISensor, type SensedCircle, type SensedFood, type SensedPowerup, type SensedSnake } from './types';
 
 export interface AIDecision {
   desiredAngle: number;
@@ -92,6 +92,7 @@ export class AIController {
   private readonly circleBuf: SensedCircle[] = [];
   private readonly snakeBuf: SensedSnake[] = [];
   private readonly foodBuf: SensedFood[] = [];
+  private readonly powerupBuf: SensedPowerup[] = [];
   private readonly knownSnakes: SensedSnake[] = [];
 
   constructor(
@@ -205,6 +206,7 @@ export class AIController {
     this.knownSnakes.length = 0;
     for (let i = 0; i < snakes.length; i++) this.knownSnakes.push(snakes[i]);
     const food = sensor.queryFood(self.x, self.y, 540, this.foodBuf);
+    const powerups = sensor.queryPowerups(self.x, self.y, 430, this.powerupBuf);
 
     // --- 1. Threat assessment -> ESCAPING ---
     const threat = this.findThreat(self);
@@ -321,13 +323,42 @@ export class AIController {
       }
     }
 
-    // --- 5. Choose between hunting and food (with hysteresis) ---
+    // --- 4b. Ability pickup evaluation (bots use abilities too) ---
+    let bestPower: SensedPowerup | null = null;
+    let bestPowerUtility = 0;
+    for (let i = 0; i < powerups.length; i++) {
+      const pu = powerups[i];
+      if (!pu) continue;
+      const dist = distance(self.x, self.y, pu.x, pu.y);
+      if (dist > 20 && dist < 190) {
+        const reachTol = self.collisionRadius + pu.radius + this.config.abilities.pickupPadding * 0.5;
+        if (this.pursuitClosest(self, pu.x, pu.y) > reachTol) continue;
+      }
+      // Value depends on what the bot already has.
+      let value: number;
+      if (pu.kind === 'shield') value = self.shield ? 0.6 : 3.4;
+      else if (pu.kind === 'invincible') value = self.isInvincible ? 0.6 : 3.2;
+      else if (pu.kind === 'speed') value = self.hasSpeed ? 0.7 : 3.0;
+      else value = self.hasDoubleFood ? 0.7 : 2.9;
+      const bearing = Math.abs(angleDifference(self.angle, Math.atan2(pu.y - self.y, pu.x - self.x)));
+      const front = 1 - (bearing / Math.PI) * 0.25;
+      let util = (value * 100 * front * p.foodWeight * d.foodBias) / Math.pow(dist + 25, 1.2);
+      if (foodNow && this.targetId === -pu.id) util *= 1.15;
+      if (util > bestPowerUtility) {
+        bestPowerUtility = util;
+        bestPower = pu;
+      }
+    }
+    const powerNow = bestPower !== null && bestPowerUtility > bestFoodUtility * 1.05;
+    const goalUtility = powerNow ? bestPowerUtility : bestFoodUtility;
+
+    // --- 5. Choose between hunting and food/pickups (with hysteresis) ---
     let chooseHunt = false;
     if (bestHunt) {
-      if (bestFood) {
-        if (huntingNow) chooseHunt = bestHuntUtility * hyst >= bestFoodUtility;
-        else if (foodNow) chooseHunt = bestHuntUtility > bestFoodUtility * hyst;
-        else chooseHunt = bestHuntUtility > bestFoodUtility;
+      if (bestFood || powerNow) {
+        if (huntingNow) chooseHunt = bestHuntUtility * hyst >= goalUtility;
+        else if (foodNow) chooseHunt = bestHuntUtility > goalUtility * hyst;
+        else chooseHunt = bestHuntUtility > goalUtility;
       } else {
         chooseHunt = true;
       }
@@ -364,6 +395,19 @@ export class AIController {
             this.stats.boostDecisions++;
           }
         }
+      }
+      return;
+    }
+
+    if (powerNow && bestPower) {
+      const nextState: AIState = recovering ? 'RECOVERING' : 'FORAGING';
+      if (canSwitch(nextState) || !this.goalSet) {
+        if (this.state !== nextState) this.setState(nextState, t);
+        this.goalX = bestPower.x;
+        this.goalY = bestPower.y;
+        this.goalSet = true;
+        this.goalType = 'food';
+        this.targetId = -bestPower.id; // negative ids mark pickup targets
       }
       return;
     }

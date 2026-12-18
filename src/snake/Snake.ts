@@ -1,4 +1,4 @@
-import type { GameConfig, Palette, PersonalityId } from '../config';
+import type { AbilityKind, GameConfig, Palette, PersonalityId } from '../config';
 import {
   angleDifference,
   clamp,
@@ -73,6 +73,16 @@ export class Snake {
   trailAcc = 0;
   private boostDropAccum = 0;
 
+  // --- Abilities ---
+  /** Shield: survives one touch, then breaks. */
+  shield = false;
+  /** Seconds left of the speed ability (free faster speed). */
+  speedTimer = 0;
+  /** Seconds left of the double food ability. */
+  doubleFoodTimer = 0;
+  /** Seconds left of invincibility (pass through snakes and walls). */
+  invincibleTimer = 0;
+
   constructor(
     id: number,
     name: string,
@@ -109,9 +119,54 @@ export class Snake {
     this.trailSpacing = cfg.trailSpacing;
   }
 
+  get hasSpeed(): boolean {
+    return this.speedTimer > 0;
+  }
+
+  get hasDoubleFood(): boolean {
+    return this.doubleFoodTimer > 0;
+  }
+
+  get isInvincible(): boolean {
+    return this.invincibleTimer > 0;
+  }
+
+  /** Speed for the current boost state, including the speed ability. */
+  currentSpeed(config: GameConfig): number {
+    const base = this.boosting ? config.snake.boostSpeed : config.snake.normalSpeed;
+    return this.speedTimer > 0 ? base * config.abilities.speedMultiplier : base;
+  }
+
   /** Speed the snake moves at without boosting. */
   speed(config: GameConfig): number {
-    return this.boosting ? config.snake.boostSpeed : config.snake.normalSpeed;
+    const base = this.boosting ? config.snake.boostSpeed : config.snake.normalSpeed;
+    return this.speedTimer > 0 ? base * config.abilities.speedMultiplier : base;
+  }
+
+  /** Give an ability to this snake. Re-collecting refreshes the timer. */
+  grantAbility(kind: AbilityKind, config: GameConfig): void {
+    const ab = config.abilities;
+    switch (kind) {
+      case 'speed':
+        this.speedTimer = Math.max(this.speedTimer, ab.speedDuration);
+        break;
+      case 'double':
+        this.doubleFoodTimer = Math.max(this.doubleFoodTimer, ab.doubleFoodDuration);
+        break;
+      case 'shield':
+        this.shield = true;
+        break;
+      case 'invincible':
+        this.invincibleTimer = Math.max(this.invincibleTimer, ab.invincibleDuration);
+        break;
+    }
+  }
+
+  /** Count down ability timers by dt seconds. */
+  tickAbilities(dt: number): void {
+    if (this.speedTimer > 0) this.speedTimer = Math.max(0, this.speedTimer - dt);
+    if (this.doubleFoodTimer > 0) this.doubleFoodTimer = Math.max(0, this.doubleFoodTimer - dt);
+    if (this.invincibleTimer > 0) this.invincibleTimer = Math.max(0, this.invincibleTimer - dt);
   }
 
   get canBoost(): boolean {
@@ -142,6 +197,10 @@ export class Snake {
     this.stats = emptyStats();
     this.stats.maxLength = length;
     this.boostDropAccum = 0;
+    this.shield = false;
+    this.speedTimer = 0;
+    this.doubleFoodTimer = 0;
+    this.invincibleTimer = 0;
     // trail[1] sits exactly `spacing` behind the head at spawn, so the trail
     // is full-length immediately; recordTrail() keeps this invariant afterwards.
     this.trailAcc = config.snake.trailSpacing;
@@ -164,6 +223,10 @@ export class Snake {
     this.boosting = false;
     this.inputAngle = null;
     this.inputBoost = false;
+    this.shield = false;
+    this.speedTimer = 0;
+    this.doubleFoodTimer = 0;
+    this.invincibleTimer = 0;
   }
 
   /** Apply pending growth immediately (used by tests and simulation tooling). */
@@ -202,7 +265,8 @@ export class Snake {
       this.angle = rotateToward(this.angle, this.inputAngle, maxTurn);
     }
 
-    const speed = canBoost ? cfg.boostSpeed : cfg.normalSpeed;
+    const baseSpeed = canBoost ? cfg.boostSpeed : cfg.normalSpeed;
+    const speed = this.speedTimer > 0 ? baseSpeed * config.abilities.speedMultiplier : baseSpeed;
     const stepLen = speed * dt;
     const px = this.x;
     const py = this.y;

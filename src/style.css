@@ -97,6 +97,51 @@ button {
   gap: 6px;
 }
 
+/* Active ability chips (under the stat pills) */
+.ability-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 160px;
+}
+
+.ab-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 6px;
+  border-radius: 999px;
+  background: rgba(11, 18, 32, 0.74);
+  border: 1px solid var(--panel-border);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.ab-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
+}
+
+.ab-chip.speed { color: #facc15; }
+.ab-chip.double { color: #fb923c; }
+.ab-chip.shield { color: #38bdf8; }
+.ab-chip.invincible { color: #c084fc; }
+.ab-chip.hidden { display: none; }
+
+.powerup-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .stat {
   display: flex;
   align-items: baseline;

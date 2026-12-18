@@ -5,10 +5,11 @@ Status as of 2026-12-18. `[x]` = done and verified in this workspace. `[ ]` = no
 ## Core game
 
 - [x] Phaser 4 + TypeScript + Vite project, `base: './'` build
-- [x] 4000 × 4000 arena with grid and visible walls
-- [x] Player movement: fixed 60 Hz step, 160 / 240 speed, 180°/s turn limit
+- [x] 3000 × 3000 arena with grid and visible walls (reduced from 4000 on request)
+- [x] Player movement: fixed 60 Hz step, 200 / 300 speed, 340°/s turn limit (sharp turns)
 - [x] Trail-based body following, progressive growth, soft 420 / hard 600 limits
-- [x] Food: normal, large, death drops, boost drops; population 900 with hard cap; pooling
+- [x] Food: normal, large, death drops, boost drops; population 1200 with hard cap; pooling (2× food on request)
+- [x] Ability pickups on the map: Speed (1.6× for 6 s), 2× Food (10 s), Shield (breaks after one touch, 0.7 s grace), Invincible (5 s, ghost, passes bodies, wall clamp); HUD countdown chips; bots use them
 - [x] Collisions: wall, enemy body, own body (safe neck distance), head-on; swept check for fast heads
 - [x] Elimination, killer credit, capped drops, bot respawn with clearance
 - [x] Boost: 1.5× speed, length cost, drops, minimum length guard
@@ -45,8 +46,8 @@ Status as of 2026-12-18. `[x]` = done and verified in this workspace. `[ ]` = no
 
 ## Quality
 
-- [x] Vitest: 84/84 pass (unit, integration, AI)
-- [x] Playwright: desktop 12/12, portrait 8/8, landscape 7/7 pass
+- [x] Vitest: 101/101 pass (unit, integration including abilities, AI)
+- [x] Playwright: desktop 13/13, portrait 8/8, landscape 7/7 pass
 - [x] Stress: 20 bots, long bodies, dense food; endurance 5 simulated minutes
 - [x] Autopilot browser play test passed
 - [x] Production build passes, tsc clean

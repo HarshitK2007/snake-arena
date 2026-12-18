@@ -15,7 +15,9 @@ Last updated: 2026-12-18
 - **Sound needs a user gesture.** Browsers block audio until the first tap or key press. The AudioContext is created on the first gesture.
 - **Vibration** uses `navigator.vibrate`, which is not supported on iOS Safari; the setting is kept but has no effect there.
 - **Canvas fallback.** Phaser is configured with `AUTO`, so WebGL is normally used (verified: renderer type 2). A Canvas fallback depends on Phaser and was not exercised in tests.
-- **Minimap shows only nearby enemies** (within the minimap radar radius), not the whole arena.
+- **Minimap shows only nearby enemies** (within the minimap radar radius), not the whole arena. Ability pickups are not shown on the minimap; they are visible on the map itself and move to a new spot after 30 s.
+- **No ability button.** Abilities activate only by touching a pickup on the map (on request, to keep the mobile controls simple). A pickup that is not collected is not lost — it moves to a new spot after 30 s.
+- **Invincible at the wall** does not let the snake leave the arena: the snake is clamped inside the wall and slides along it. The effect ends after 5 s (or earlier when the shield is also active and its 0.7 s grace time runs).
 - **Human player vs AI difficulty** is tuned by bot-vs-bot metrics. Subjective difficulty for human players was not play-tested by a person; the autopilot play test only shows that a simple food-seeking script survives tens of seconds on Normal.
 - **No online leaderboard, accounts, multiplayer or cloud saves** — by design (local only).
 - **PWA install prompt** is not custom-built; installation uses the browser's own install UI. The first-ever load needs a network connection.
@@ -27,5 +29,7 @@ Last updated: 2026-12-18
 
 ## Rare AI behaviours observed
 
-- Occasional bot mistakes (wall or body crashes) still happen, mostly when a bot boosts near a wall or when many snakes crowd a food drop. The 60 s difficulty metric runs (seeds 101, 202, 303) recorded 0 wall deaths. In the AI regression batch (seeds 5–8, 60 s) wall deaths stayed a minority of bot deaths (at most 2 in the batch, under 30% of deaths).
+- Occasional bot mistakes (wall or body crashes) still happen, mostly when a bot boosts near a wall or when many snakes crowd a food drop. The 60 s difficulty metric runs (seeds 101, 202, 303) recorded 0 wall deaths. In the AI regression batch (seeds 5–8, 60 s) wall deaths stayed a minority of bot deaths (under 30% of deaths).
 - Bots do not plan multi-step traps like a human; interception is a predictive single-turn attack with a risk check.
+- In the smaller, faster arena head-on crashes are now the second most common bot death (both snakes die in a symmetric clash, so each crash counts twice). Over 6 seeds Normal and Hard are close in kills per minute (4.83 vs 5.00); over 3 seeds Normal was higher (6.33 vs 4.33).
+- Bots treat an ability they already hold as much less valuable, but will still pick it up when nothing better is nearby. An invincible pickup while already invincible only resets the timer.

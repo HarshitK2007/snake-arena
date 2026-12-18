@@ -1,4 +1,4 @@
-import type { DifficultyId, GameConfig, Palette, PersonalityId } from '../config';
+import type { AbilityKind, DifficultyId, GameConfig, Palette, PersonalityId } from '../config';
 import {
   BOT_NAMES,
   BOT_PALETTES,
@@ -8,12 +8,14 @@ import {
   SNAKE_PALETTES,
 } from '../config';
 import { AIController } from '../ai/AIController';
-import type { AISensor, SensedCircle, SensedFood, SensedSnake } from '../ai/types';
+import type { AISensor, SensedCircle, SensedFood, SensedPowerup, SensedSnake } from '../ai/types';
 import { clamp, distanceSq } from '../core/math';
 import { Rng } from '../core/rng';
 import { SpatialHash } from '../core/SpatialHash';
 import type { Food, FoodManager } from './FoodManager';
 import { FoodManager as FoodManagerClass } from './FoodManager';
+import type { Powerup } from './PowerupManager';
+import { PowerupManager } from './PowerupManager';
 import { Arena } from './Arena';
 import { Snake } from '../snake/Snake';
 
@@ -35,6 +37,8 @@ export type SimEvent =
   | { type: 'death'; snakeId: number; isPlayer: boolean; cause: DeathCause; killerId: number | null; x: number; y: number }
   | { type: 'spawn'; snakeId: number; isPlayer: boolean; x: number; y: number }
   | { type: 'boostDrop'; snakeId: number; isPlayer: boolean }
+  | { type: 'powerup'; snakeId: number; isPlayer: boolean; kind: AbilityKind; x: number; y: number }
+  | { type: 'shieldBreak'; snakeId: number; isPlayer: boolean; x: number; y: number }
   | { type: 'gameover'; result: MatchResult };
 
 export interface MatchOptions {
@@ -74,6 +78,7 @@ export class Simulation implements AISensor {
   readonly arena: Arena;
   readonly config: GameConfig;
   readonly food: FoodManager;
+  readonly powerups: PowerupManager;
   readonly bodyHash = new SpatialHash<BodyCircle>(BODY_CELL_SIZE);
   readonly snakes: Snake[] = [];
   readonly player: Snake;
@@ -98,6 +103,9 @@ export class Simulation implements AISensor {
   private sensedFoods: SensedFood[] = [];
   private circleQueryRaw: BodyCircle[] = [];
   private foodScratch: Food[] = [];
+  private powerupScratch: Powerup[] = [];
+  private powerupQueryRaw: Powerup[] = [];
+  private sensedPowerups: SensedPowerup[] = [];
   private tmpPoint = { x: 0, y: 0 };
   private matchSeed = 1;
 
@@ -107,6 +115,7 @@ export class Simulation implements AISensor {
     this.rng = new Rng(seed);
     this.matchSeed = seed;
     this.food = new FoodManagerClass(config, this.arena, this.rng);
+    this.powerups = new PowerupManager(config, this.arena, this.rng);
     const playerPalette = SNAKE_PALETTES[0];
     this.player = new Snake(0, 'You', true, playerPalette, null, config.snake.startLength);
     this.player.bindConfig(config.snake);
@@ -133,13 +142,15 @@ export class Simulation implements AISensor {
     this.matchSeed = options.seed >>> 0;
     this.rng = new Rng(this.matchSeed);
     this.food.setRng(this.rng);
+    this.powerups.setRng(this.rng);
     this.time = 0;
     this.stepCount = 0;
     this.events.length = 0;
     this.state = 'running';
 
-    // Reset food, grids and snakes.
+    // Reset food, pickups, grids and snakes.
     this.food.clear();
+    this.powerups.clear();
     this.bodyHash.clear();
     this.circlePoolIdx = 0;
 
@@ -199,6 +210,7 @@ export class Simulation implements AISensor {
     // Build the body grid, then fill food around the snakes.
     this.rebuildBodyGrid();
     this.food.fillInitial((x, y, r) => this.isSpawnFreeOfBodies(x, y, r));
+    this.powerups.fillInitial((x, y, r) => this.isSpawnFreeOfBodies(x, y, r));
   }
 
   /** End the current match and return to idle state. */
@@ -210,6 +222,7 @@ export class Simulation implements AISensor {
     }
     this.bodyHash.clear();
     this.food.clear();
+    this.powerups.clear();
     this.events.length = 0;
   }
 
@@ -263,15 +276,23 @@ export class Simulation implements AISensor {
           wantBoost = decision.wantBoost;
         }
       }
+      s.tickAbilities(dt);
       const before = this.tailDropPoint(s);
       const result = s.advance(dt, cfg, wantBoost);
       if (result.boostDropped > 0) {
         this.spawnBoostDrops(s, result.boostDropped, before);
       }
+      // Invincible snakes slide along the arena wall instead of dying on it.
+      if (s.invincibleTimer > 0) {
+        const r = s.collisionRadius;
+        s.x = clamp(s.x, r + 0.5, this.arena.width - r - 0.5);
+        s.y = clamp(s.y, r + 0.5, this.arena.height - r - 0.5);
+      }
     }
 
-    // 2. Food collection.
+    // 2. Food and ability pickup collection.
     this.collectFood();
+    this.collectPowerups();
 
     // 3. Refresh the collision grid with post-move positions.
     this.rebuildBodyGrid();
@@ -282,8 +303,9 @@ export class Simulation implements AISensor {
     // 5. Bot respawn timers.
     this.updateRespawns(dt);
 
-    // 6. Maintain food population.
+    // 6. Maintain food population and ability pickups.
     this.food.refill(dt, (x, y, r) => this.isSpawnFreeOfBodies(x, y, r));
+    this.powerups.update(dt, (x, y, r) => this.isSpawnFreeOfBodies(x, y, r));
   }
 
   // ---------------------------------------------------------------------------
@@ -337,10 +359,34 @@ export class Simulation implements AISensor {
         const sum = s.collisionRadius + f.radius + cfg.food.pickupPadding;
         if (distanceSq(s.x, s.y, f.x, f.y) <= sum * sum) {
           this.food.remove(f);
+          // Double food ability doubles the growth of every food item.
+          const mult = s.hasDoubleFood ? cfg.abilities.doubleFoodMultiplier : 1;
+          const growth = f.growth * mult;
           s.stats.foodEaten++;
-          s.stats.growthCollected += f.growth;
-          s.addGrowth(f.growth * cfg.snake.growthEfficiency);
-          this.events.push({ type: 'food', snakeId: s.id, isPlayer: s.isPlayer, kind: f.kind, growth: f.growth });
+          s.stats.growthCollected += growth;
+          s.addGrowth(growth * cfg.snake.growthEfficiency);
+          this.events.push({ type: 'food', snakeId: s.id, isPlayer: s.isPlayer, kind: f.kind, growth });
+        }
+      }
+    }
+  }
+
+  /** Collect ability pickups with any snake head (player and bots alike). */
+  private collectPowerups(): void {
+    const cfg = this.config;
+    const ab = cfg.abilities;
+    for (const s of this.snakes) {
+      if (!s.alive) continue;
+      const reach = s.collisionRadius + ab.pickupPadding + ab.pickupRadius;
+      const pickups = this.powerups.queryNear(s.x, s.y, reach, this.powerupScratch);
+      for (let i = 0; i < pickups.length; i++) {
+        const p = pickups[i];
+        if (!p.active) continue;
+        const sum = s.collisionRadius + p.radius + ab.pickupPadding;
+        if (distanceSq(s.x, s.y, p.x, p.y) <= sum * sum) {
+          this.powerups.remove(p);
+          s.grantAbility(p.kind, cfg);
+          this.events.push({ type: 'powerup', snakeId: s.id, isPlayer: s.isPlayer, kind: p.kind, x: p.x, y: p.y });
         }
       }
     }
@@ -413,6 +459,23 @@ export class Simulation implements AISensor {
     this.deaths.push({ snake, cause, killer });
   }
 
+  /**
+   * Mark a death unless an ability saves the snake.
+   * - Invincible: the hit is ignored completely.
+   * - Shield: absorbs one hit, breaks, and gives a short grace period to get clear.
+   */
+  private tryMarkDeath(snake: Snake, cause: DeathCause, killer: Snake | null): void {
+    if (this.deadIds.has(snake.id)) return;
+    if (snake.isInvincible) return;
+    if (snake.shield) {
+      snake.shield = false;
+      snake.invincibleTimer = Math.max(snake.invincibleTimer, this.config.abilities.shieldBreakGrace);
+      this.events.push({ type: 'shieldBreak', snakeId: snake.id, isPlayer: snake.isPlayer, x: snake.x, y: snake.y });
+      return;
+    }
+    this.markDeath(snake, cause, killer);
+  }
+
   private resolveCollisions(): void {
     const cfg = this.config;
     const W = this.arena.width;
@@ -425,11 +488,31 @@ export class Simulation implements AISensor {
       if (!s.alive) continue;
       const r = s.collisionRadius;
       if (s.x <= r || s.y <= r || s.x >= W - r || s.y >= H - r) {
-        this.markDeath(s, 'wall', null);
+        this.tryMarkDeath(s, 'wall', null);
       }
     }
 
-    // 2. Head vs body (including own body beyond the safe neck distance).
+    // 2. Head-to-head collisions eliminate both snakes. This runs before the
+    //    body checks so a symmetric clash always counts as a head-on and both
+    //    snakes are eliminated (the first check must not take the neck hit).
+    for (let i = 0; i < this.snakes.length; i++) {
+      const a = this.snakes[i];
+      if (!a.alive || this.deadIds.has(a.id)) continue;
+      for (let j = i + 1; j < this.snakes.length; j++) {
+        const b = this.snakes[j];
+        if (!b.alive || this.deadIds.has(b.id)) continue;
+        const sum = a.collisionRadius + b.collisionRadius;
+        if (distanceSq(a.x, a.y, b.x, b.y) < sum * sum) {
+          // A protected snake survives the clash; the other one still dies.
+          const aProtected = a.isInvincible || a.shield;
+          const bProtected = b.isInvincible || b.shield;
+          this.tryMarkDeath(a, 'headon', bProtected ? b : null);
+          this.tryMarkDeath(b, 'headon', aProtected ? a : null);
+        }
+      }
+    }
+
+    // 3. Head vs body (including own body beyond the safe neck distance).
     const selfSafe = cfg.snake.selfCollisionSafeDistance;
     for (const s of this.snakes) {
       if (!s.alive || this.deadIds.has(s.id)) continue;
@@ -452,27 +535,11 @@ export class Simulation implements AISensor {
         }
         if (dSq < sum * sum) {
           if (c.snakeId === s.id) {
-            this.markDeath(s, 'self', null);
+            this.tryMarkDeath(s, 'self', null);
           } else {
             const other = this.snakeMap.get(c.snakeId) ?? null;
-            this.markDeath(s, 'body', other);
+            this.tryMarkDeath(s, 'body', other);
           }
-          break;
-        }
-      }
-    }
-
-    // 3. Head-to-head collisions eliminate both snakes.
-    for (let i = 0; i < this.snakes.length; i++) {
-      const a = this.snakes[i];
-      if (!a.alive || this.deadIds.has(a.id)) continue;
-      for (let j = i + 1; j < this.snakes.length; j++) {
-        const b = this.snakes[j];
-        if (!b.alive || this.deadIds.has(b.id)) continue;
-        const sum = (a.collisionRadius + b.collisionRadius) * 1.0;
-        if (distanceSq(a.x, a.y, b.x, b.y) < sum * sum) {
-          this.markDeath(a, 'headon', null);
-          this.markDeath(b, 'headon', null);
           break;
         }
       }
@@ -566,6 +633,11 @@ export class Simulation implements AISensor {
   debugKillSnake(id: number): void {
     const s = this.snakeMap.get(id);
     if (s && s.alive) this.eliminate(s, 'debug', null);
+  }
+
+  /** Debug / test helper: give the player an ability. */
+  debugGrantAbility(kind: AbilityKind): void {
+    if (this.player.alive) this.player.grantAbility(kind, this.config);
   }
 
   // ---------------------------------------------------------------------------
@@ -675,7 +747,7 @@ export class Simulation implements AISensor {
       sensed.prevX = s.prevX;
       sensed.prevY = s.prevY;
       sensed.angle = s.angle;
-      sensed.speed = s.boosting ? this.config.snake.boostSpeed : this.config.snake.normalSpeed;
+      sensed.speed = s.currentSpeed(this.config);
       sensed.radius = s.radius;
       sensed.length = s.length;
       sensed.boosting = s.boosting;
@@ -728,6 +800,26 @@ export class Simulation implements AISensor {
       sensed.radius = f.radius;
       sensed.growth = f.growth;
       sensed.kind = f.kind;
+      out.push(sensed);
+    }
+    return out;
+  }
+
+  queryPowerups(x: number, y: number, radius: number, out: SensedPowerup[]): SensedPowerup[] {
+    const raw = this.powerups.queryNear(x, y, radius, this.powerupQueryRaw);
+    out.length = 0;
+    for (let i = 0; i < raw.length; i++) {
+      const p = raw[i];
+      let sensed = this.sensedPowerups[i];
+      if (!sensed) {
+        sensed = { id: 0, x: 0, y: 0, radius: 0, kind: 'speed' };
+        this.sensedPowerups[i] = sensed;
+      }
+      sensed.id = p.id;
+      sensed.x = p.x;
+      sensed.y = p.y;
+      sensed.radius = p.radius;
+      sensed.kind = p.kind;
       out.push(sensed);
     }
     return out;

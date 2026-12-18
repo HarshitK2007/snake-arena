@@ -80,6 +80,18 @@ Date: 2026-12-18. Environment: Windows, Bun 1.4.2, no system Node/npm. Playwrigh
   - Mobile portrait emulation (390 × 844, touch): Play is tappable, joystick steering works (input active, heading 0.00), 12 bots, WebGL renderer.
   - Zero console errors and page errors in both checks.
 
+## Phase 14 — Sharper turns, smaller arena, faster speed, more food, abilities
+
+- Request: sharper turns, smaller arena, abilities, faster speed, 2× food, shield (breaks after one touch), invincible.
+- `src/config.ts`: arena 4000 → 3000 (grid 150), normal / boost speed 160 / 240 → 200 / 300, max turn rate 180 → 340°/s, food target 900 → 1200 (hard cap 1800). Camera zoom and minimap radius adjusted for the smaller arena.
+- Abilities as map pickups that activate on touch (no extra button; works the same on phone and desktop): `speed` (1.6× for 6 s, free), `double` (2× food growth and score for 10 s), `shield` (absorbs one deadly touch, breaks, 0.7 s grace), `invincible` (5 s: passes through snakes, clamped inside walls, ghost look). New `PowerupManager` (pooled, max 6 on map, 4 at start, 260-unit spacing, 30 s lifetime then relocates). Bots score pickups in the AI utility layer and steer to them.
+- Head-on check moved before the body check so a symmetric clash kills both snakes instead of crediting one as a body hit.
+- HUD countdown chips (`#ab-speed`, `#ab-double`, `#ab-shield`, `#ab-invincible`), toasts on collect and shield break, particles and rings, sound and vibration hooks. Debug API `grantAbility(kind)`.
+- New `tests/integration/abilities.test.ts` (17 tests: config values, pickup placement/collection/cap/spacing/lifetime, bots collect pickups, speed, 2× food, shield on wall/body/head-on, invincible pass-through and wall clamp and expiry, AI pickup seeking and shield preference). Existing tests updated for the new config.
+- Bugs fixed while testing: duplicate `debugGoal` getter in `AIController`; test geometry assumptions (time to wall at the new speed, growth decay before assertion, bot head-on order); 2x food test drove into the wall during the 10 s wait; autopilot `scripts/play-test.ts` reworked (clearance scoring with predicted enemy heads, invincibility only during the rotation window, pause check waits for a running match) because the old script died before the rotation/pause checks in the denser arena.
+- Results: `tsc --noEmit` clean; Vitest **101/101** pass (6 files); Playwright **28/28** pass (desktop 13 incl. new abilities spec, portrait 8, landscape 7); `stress-test.ts` pass (12 bots 0.39 ms avg, 20 bots 0.62 ms, 20 bots long bodies 1.18 ms avg, heap flat); `play-test.ts` PASSED (40 s, 2 matches, 1 death, score 161, 139 fps avg, 0 errors); AI metrics (60 s, seeds 101/202/303): Easy 2.0, Normal 6.33, Hard 4.33 bot kills/min, 0 wall deaths, personality differences kept. Head-on deaths now count both snakes, so bot deaths per match are higher than before (4.7 / 9.0 / 6.3).
+- Screenshots of the ability HUD chips, pickups on the map, ghost rendering and mobile portrait gameplay inspected.
+
 ## Blockers / not verified
 
 - Real Android / iOS device testing.

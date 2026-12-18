@@ -1,5 +1,5 @@
-import type { DifficultyId } from '../config';
-import { SNAKE_PALETTES } from '../config';
+import type { AbilityKind, DifficultyId } from '../config';
+import { ABILITY_LABELS, ABILITY_ORDER, SNAKE_PALETTES } from '../config';
 import type { MatchResult } from '../world/Simulation';
 import type { MatchRecordOutcome, SaveData, Settings, VisualQuality } from '../storage/SaveManager';
 
@@ -26,12 +26,19 @@ const DIFFICULTY_HINTS: Record<DifficultyId, string> = {
   hard: 'Sharp, aggressive hunters. Stay alert.',
 };
 
+export interface HudAbility {
+  kind: AbilityKind;
+  /** Seconds left, or null for a shield (lasts until it breaks). */
+  time: number | null;
+}
+
 export interface HudState {
   score: number;
   length: number;
   time: number;
   boostFraction: number;
   boosting: boolean;
+  abilities: HudAbility[];
 }
 
 export function formatTime(seconds: number): string {
@@ -86,9 +93,15 @@ export class UIManager {
   private settingsReturn: ScreenName = 'menu';
   private toastTimer = 0;
   private hintTimer = 0;
-  private lastHud = { score: -1, length: -1, time: '', boost: -1, low: false, boosting: false };
+  private lastHud = { score: -1, length: -1, time: '', boost: -1, low: false, boosting: false, abilities: '' };
+  private readonly abChips = {} as Record<AbilityKind, HTMLElement>;
+  private readonly abTexts = {} as Record<AbilityKind, HTMLElement>;
 
   constructor(private readonly actions: UIActions) {
+    for (const kind of ABILITY_ORDER) {
+      this.abChips[kind] = $(`ab-${kind}`);
+      this.abTexts[kind] = $(`ab-${kind}-text`);
+    }
     this.bind();
   }
 
@@ -208,7 +221,7 @@ export class UIManager {
     this.showScreen(null);
     this.hud.classList.remove('hidden');
     document.body.classList.add('playing');
-    this.lastHud = { score: -1, length: -1, time: '', boost: -1, low: false, boosting: false };
+    this.lastHud = { score: -1, length: -1, time: '', boost: -1, low: false, boosting: false, abilities: '' };
   }
 
   hideHud(): void {
@@ -308,6 +321,22 @@ export class UIManager {
     if (state.boosting !== l.boosting) {
       this.boostMeter.classList.toggle('boosting', state.boosting);
       l.boosting = state.boosting;
+    }
+    // Active ability chips: show the remaining time (shield has none).
+    const key = state.abilities.map((a) => `${a.kind}:${a.time === null ? '-' : Math.ceil(a.time)}`).join('|');
+    if (key !== l.abilities) {
+      l.abilities = key;
+      for (const kind of ABILITY_ORDER) {
+        const active = state.abilities.find((a) => a.kind === kind);
+        const chip = this.abChips[kind];
+        if (!active) {
+          chip.classList.add('hidden');
+          continue;
+        }
+        chip.classList.remove('hidden');
+        this.abTexts[kind].textContent =
+          active.time === null ? ABILITY_LABELS[kind] : `${ABILITY_LABELS[kind]} ${Math.ceil(active.time)}s`;
+      }
     }
   }
 

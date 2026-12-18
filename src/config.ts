@@ -71,6 +71,47 @@ export interface ScoringConfig {
   killBonus: number;
 }
 
+export type AbilityKind = 'speed' | 'double' | 'shield' | 'invincible';
+
+export const ABILITY_ORDER: AbilityKind[] = ['speed', 'double', 'shield', 'invincible'];
+
+export const ABILITY_LABELS: Record<AbilityKind, string> = {
+  speed: 'Speed',
+  double: '2× Food',
+  shield: 'Shield',
+  invincible: 'Invincible',
+};
+
+export const ABILITY_COLORS: Record<AbilityKind, number> = {
+  speed: 0xfacc15,
+  double: 0xfb923c,
+  shield: 0x38bdf8,
+  invincible: 0xc084fc,
+};
+
+export interface AbilitiesConfig {
+  /** Multiplier on normal and boost speed while the speed ability is active. */
+  speedMultiplier: number;
+  speedDuration: number;
+  doubleFoodMultiplier: number;
+  doubleFoodDuration: number;
+  invincibleDuration: number;
+  /** Short invincibility after a shield breaks, so the snake can get clear. */
+  shieldBreakGrace: number;
+  pickupRadius: number;
+  pickupPadding: number;
+  /** Maximum ability pickups on the map at the same time. */
+  maxOnMap: number;
+  /** Pickups at match start. */
+  initialCount: number;
+  /** Seconds between new pickups while below maxOnMap. */
+  respawnInterval: number;
+  /** Seconds before an uncollected pickup moves to a new spot. */
+  pickupLifetime: number;
+  /** Relative chance of each pickup kind. */
+  weights: Record<AbilityKind, number>;
+}
+
 export interface GameConfig {
   world: { width: number; height: number; gridSize: number };
   sim: { hz: number; maxFrameTime: number; maxUpdatesPerFrame: number };
@@ -79,6 +120,7 @@ export interface GameConfig {
   food: FoodConfig;
   bots: BotsConfig;
   scoring: ScoringConfig;
+  abilities: AbilitiesConfig;
   camera: { followLerp: number; baseViewSize: number; minZoom: number; maxZoom: number };
   minimap: { radius: number; updateHz: number };
   ai: {
@@ -105,12 +147,14 @@ function merge<T>(base: T, patch: DeepPartial<T> | undefined): T {
 }
 
 export const DEFAULT_CONFIG: GameConfig = {
-  world: { width: 4000, height: 4000, gridSize: 200 },
+  // Compact arena: 3000 x 3000 (was 4000) so action is denser.
+  world: { width: 3000, height: 3000, gridSize: 150 },
   sim: { hz: 60, maxFrameTime: 0.1, maxUpdatesPerFrame: 5 },
   snake: {
-    normalSpeed: 160,
-    boostSpeed: 240,
-    maxTurnRateDeg: 180,
+    normalSpeed: 200,
+    boostSpeed: 300,
+    // Sharp steering: 340 degrees per second (was 180).
+    maxTurnRateDeg: 340,
     startLength: 40,
     minLength: 20,
     baseRadius: 8,
@@ -134,7 +178,8 @@ export const DEFAULT_CONFIG: GameConfig = {
     minExcess: 4,
   },
   food: {
-    targetPopulation: 900,
+    // 2x food: twice the old count in a smaller arena.
+    targetPopulation: 1200,
     largeRatio: 0.06,
     normalGrowth: 1,
     largeGrowth: 5,
@@ -162,8 +207,23 @@ export const DEFAULT_CONFIG: GameConfig = {
     spawnAttempts: 40,
   },
   scoring: { scorePerGrowth: 2, killBonus: 50 },
-  camera: { followLerp: 8, baseViewSize: 640, minZoom: 0.5, maxZoom: 1.05 },
-  minimap: { radius: 900, updateHz: 10 },
+  abilities: {
+    speedMultiplier: 1.6,
+    speedDuration: 6,
+    doubleFoodMultiplier: 2,
+    doubleFoodDuration: 10,
+    invincibleDuration: 5,
+    shieldBreakGrace: 0.7,
+    pickupRadius: 15,
+    pickupPadding: 6,
+    maxOnMap: 6,
+    initialCount: 4,
+    respawnInterval: 5,
+    pickupLifetime: 30,
+    weights: { speed: 1, double: 1.1, shield: 1.2, invincible: 0.8 },
+  },
+  camera: { followLerp: 8, baseViewSize: 720, minZoom: 0.5, maxZoom: 1.0 },
+  minimap: { radius: 700, updateHz: 10 },
   ai: { thinkIntervalScale: 1, perceptionRadius: 650 },
 };
 

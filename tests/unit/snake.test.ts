@@ -27,9 +27,10 @@ describe('Snake movement', () => {
     const config = createConfig();
     const s = makeSnake(config);
     run(s, config, 1);
-    expect(s.x).toBeCloseTo(2160, 0);
+    expect(config.snake.normalSpeed).toBeGreaterThan(0);
+    expect(s.x).toBeCloseTo(2000 + config.snake.normalSpeed, 0);
     expect(s.y).toBeCloseTo(2000, 3);
-    expect(s.stats.distance).toBeCloseTo(160, 0);
+    expect(s.stats.distance).toBeCloseTo(config.snake.normalSpeed, 0);
   });
 
   it('respects the configured speeds (no hardcoded movement values)', () => {
@@ -50,19 +51,25 @@ describe('Snake movement', () => {
     s.advance(DT, config, false);
     const maxStep = ((config.snake.maxTurnRateDeg * Math.PI) / 180) * DT;
     expect(Math.abs(s.angle)).toBeLessThanOrEqual(maxStep + 1e-9);
-    // after 0.5s at 180 deg/s the heading changed by about 90 degrees
-    run(s, config, 0.5, Math.PI);
-    expect(Math.abs(s.angle)).toBeGreaterThan(1.4);
-    expect(Math.abs(s.angle)).toBeLessThan(1.7);
+    // Sharp steering: at the configured rate (340 deg/s = 170 deg in 0.5 s) the
+    // heading changes by about 2.97 rad in half a second, not instantly.
+    const s2 = makeSnake(config);
+    run(s2, config, 0.5, Math.PI);
+    const expectedTurn = Math.min(Math.PI, ((config.snake.maxTurnRateDeg * Math.PI) / 180) * 0.5);
+    expect(Math.abs(s2.angle)).toBeCloseTo(expectedTurn, 1);
+    // In a single step the heading still turns by far less than a half turn.
+    expect(maxStep).toBeLessThan(Math.PI / 2);
   });
 
   it('never flips instantly, whichever direction is requested', () => {
     const config = createConfig();
+    const maxStep = ((config.snake.maxTurnRateDeg * Math.PI) / 180) * DT;
     for (const target of [Math.PI / 2, -Math.PI / 2, Math.PI * 0.75, -Math.PI * 0.9]) {
       const s = makeSnake(config);
       s.inputAngle = target;
       s.advance(DT, config, false);
-      expect(Math.abs(s.angle)).toBeLessThan(0.06);
+      expect(Math.abs(s.angle)).toBeLessThanOrEqual(maxStep + 1e-9);
+      expect(Math.abs(s.angle)).toBeLessThan(0.2); // one 60 Hz step turns only 5.7 degrees
     }
   });
 
@@ -79,11 +86,12 @@ describe('Snake movement', () => {
   it('handles rapidly alternating input without snapping', () => {
     const config = createConfig();
     const s = makeSnake(config);
+    const maxStep = ((config.snake.maxTurnRateDeg * Math.PI) / 180) * DT;
     for (let i = 0; i < 120; i++) {
       s.inputAngle = i % 2 === 0 ? Math.PI / 2 : -Math.PI / 2;
       const before = s.angle;
       s.advance(DT, config, false);
-      expect(Math.abs(s.angle - before)).toBeLessThanOrEqual(((Math.PI * 180) / 180) * DT + 1e-9);
+      expect(Math.abs(s.angle - before)).toBeLessThanOrEqual(maxStep + 1e-9);
     }
   });
 });

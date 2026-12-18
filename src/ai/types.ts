@@ -1,4 +1,4 @@
-import type { FoodKind } from '../config';
+import type { AbilityKind, FoodKind } from '../config';
 
 /** Immutable snapshot of another snake's head as perceived by a bot. */
 export interface SensedSnake {
@@ -32,6 +32,15 @@ export interface SensedFood {
   kind: FoodKind;
 }
 
+/** A nearby ability pickup. */
+export interface SensedPowerup {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  kind: AbilityKind;
+}
+
 /**
  * Limited perception interface. A bot can only ask about a local radius,
  * which mirrors what a player can see on screen. Bots never read full world
@@ -44,6 +53,7 @@ export interface AISensor {
   querySnakes(x: number, y: number, radius: number, out: SensedSnake[]): SensedSnake[];
   queryCircles(x: number, y: number, radius: number, out: SensedCircle[]): SensedCircle[];
   queryFood(x: number, y: number, radius: number, out: SensedFood[]): SensedFood[];
+  queryPowerups(x: number, y: number, radius: number, out: SensedPowerup[]): SensedPowerup[];
 }
 
 export type AIState =

@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { ArenaScene, type SceneHost } from '../game/ArenaScene';
 import { AudioManager, vibrate } from '../audio/AudioManager';
-import { createConfig, SNAKE_PALETTES, type DifficultyId, type GameConfig } from '../config';
+import { ABILITY_LABELS, createConfig, SNAKE_PALETTES, type AbilityKind, type DifficultyId, type GameConfig } from '../config';
 import { randomSeed } from '../core/rng';
 import { InputManager } from '../input/InputManager';
 import { PerfMonitor } from '../perf/PerfMonitor';
@@ -27,6 +27,7 @@ export interface SnakeArenaDebugApi {
   toMenu(): void;
   killPlayer(): void;
   killSnake(id: number): void;
+  grantAbility(kind: AbilityKind): void;
   sim: SimulationType;
   save: SaveManager;
   input: InputManager;
@@ -286,6 +287,20 @@ export class App implements SceneHost {
         }
         break;
       }
+      case 'powerup':
+        if (ev.isPlayer) {
+          this.audio.play('unlock');
+          vibrate(30, settings.vibrationOn);
+          this.ui.showToast(`${ABILITY_LABELS[ev.kind]}!`, undefined, undefined, 1200);
+        }
+        break;
+      case 'shieldBreak':
+        if (ev.isPlayer) {
+          this.audio.play('large');
+          vibrate(40, settings.vibrationOn);
+          this.ui.showToast('Shield broken', undefined, undefined, 1200);
+        }
+        break;
       case 'gameover':
         this.lastDeathCause = this.lastDeathCause || 'body';
         break;
@@ -346,6 +361,13 @@ export class App implements SceneHost {
           foodCount: sim.food.count,
           simTime: sim.time,
           renderer: self.game ? (self.game.renderer ? self.game.renderer.type : -1) : -1,
+          abilities: {
+            shield: p.shield,
+            speed: p.speedTimer,
+            double: p.doubleFoodTimer,
+            invincible: p.invincibleTimer,
+          },
+          powerups: sim.powerups.count,
           input: self.input.debug,
           perf: self.perf.sample,
         };
@@ -367,6 +389,9 @@ export class App implements SceneHost {
       },
       killSnake(id: number) {
         self.sim.debugKillSnake(id);
+      },
+      grantAbility(kind: AbilityKind) {
+        self.sim.debugGrantAbility(kind);
       },
       setPlayerInput(angle: number | null, boost: boolean) {
         self.input.setForced(angle, boost, true);

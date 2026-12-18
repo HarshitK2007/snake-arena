@@ -20,6 +20,8 @@ export interface GameState {
   foodCount: number;
   simTime: number;
   renderer: number;
+  abilities: { shield: boolean; speed: number; double: number; invincible: number };
+  powerups: number;
   input: { joystickActive: boolean; boost: boolean; keys: string[] };
   perf: { fps: number; frameMs: number; simMs: number };
 }
