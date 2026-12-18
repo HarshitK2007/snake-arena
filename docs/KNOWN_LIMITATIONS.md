@@ -7,7 +7,7 @@ Last updated: 2026-12-18
 - **No real-device testing.** All mobile checks used Chromium (Microsoft Edge) device emulation in Playwright: 390 × 844 portrait and 844 × 390 landscape, touch events sent through the DevTools protocol (including two-finger multi-touch). Real Android and iOS hardware was not available, so real touch hardware, iOS Safari quirks, notch/safe-area behaviour and backgrounding on real phones are **not verified**.
 - **Headless browser only.** Performance numbers come from headless Edge on the development PC and from headless simulation runs. Frame rates on low-end phones are estimated from simulation cost, not measured on devices.
 - **No browser matrix.** Firefox and Safari were not tested. The game uses standard Pointer Events, WebAudio and Service Worker APIs.
-- **Deployment not verified.** The GitHub Pages workflow and relative-path build are in place, but the site has not been pushed or deployed from this workspace, so the live GitHub Pages URL is unverified.
+- **Live site is verified only in headless Edge.** https://harshitk2007.github.io/snake-arena/ was checked after deployment (service worker, cache, online match, offline reload and play, save, mobile portrait emulation, zero console errors). It was not opened on a real phone, and PWA installation ("Add to Home Screen") was not tested on a device.
 
 ## Feature limits
 

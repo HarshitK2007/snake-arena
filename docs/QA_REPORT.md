@@ -80,4 +80,16 @@ Performance: fixed timestep, spatial hash, pooling, stress (20 bots), endurance 
 
 Offline: manifest, service worker, cache, offline reload and play, persistent settings and score — verified in the production build (desktop and portrait emulation).
 
-Release: tests pass, production build passes, GitHub Pages workflow and docs present. **Not verified: a live deployment** (not pushed from this workspace).
+Release: tests pass, production build passes, GitHub Pages workflow and docs present.
+
+## Deployment verification
+
+- Repository: https://github.com/HarshitK2007/snake-arena (public, branch `main`), Pages source = GitHub Actions.
+- Workflow run 50281898019 ("Deploy Snake Arena to GitHub Pages"): **success** (build job including typecheck, 84 Vitest tests and production build, then deploy job).
+- Live URL: https://harshitk2007.github.io/snake-arena/ — checked in headless Edge after deployment:
+  - index, assets and `sw.js` return HTTP 200; all asset URLs are relative (`./assets/...`).
+  - Service worker scope `https://harshitk2007.github.io/snake-arena/`, cache `snake-arena-7e6b80fe723e` with 9 entries.
+  - Menu visible, renderer type 2 (WebGL); online match started with 12/12 bots and 901 food.
+  - Network cut: reload shows the menu, offline match ran (12 bots), game over appeared and LocalStorage saved best score 50 with 1 match.
+  - Mobile portrait emulation (390 × 844, touch): Play tapped, joystick steer active, heading 0.00, 12 bots, renderer type 2.
+  - 0 console errors, 0 page errors.

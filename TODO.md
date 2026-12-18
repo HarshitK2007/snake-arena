@@ -54,7 +54,7 @@ Status as of 2026-12-18. `[x]` = done and verified in this workspace. `[ ]` = no
 
 ## Remaining
 
-- [ ] Push repository to GitHub and deploy the Pages workflow; verify the live URL
+- [x] Push repository to GitHub and deploy the Pages workflow; verify the live URL (https://harshitk2007.github.io/snake-arena/, workflow run 50281898019 succeeded, live online/offline/mobile checks passed)
 - [ ] Test on real Android and iOS devices (multi-touch, rotation, backgrounding, audio unlock)
 - [ ] Test in Firefox and Safari
 - [ ] Optional: music track and music toggle (currently no music)

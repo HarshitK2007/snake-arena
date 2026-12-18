@@ -72,10 +72,15 @@ Date: 2026-12-18. Environment: Windows, Bun 1.4.2, no system Node/npm. Playwrigh
 ## Phase 13 — GitHub deployment
 
 - Added `.github/workflows/deploy.yml` (Bun install, typecheck, tests, build, upload `dist`, deploy to Pages). Vite `base: './'`, service worker uses relative URLs. Docs written: README, this log, TODO, QA report, performance report, known limitations.
-- **Not done:** the repository was not pushed and the site was not deployed from this workspace (no push/deploy without the user's go-ahead). Live URL: not verified.
+- Deployed with the user's go-ahead: created public repository `HarshitK2007/snake-arena`, pushed `main`, enabled Pages with source "GitHub Actions". Workflow run 50281898019 finished with **success**.
+- Live site verified in headless Edge at https://harshitk2007.github.io/snake-arena/:
+  - index, assets and `sw.js` return 200 with relative paths.
+  - Service worker scope `https://harshitk2007.github.io/snake-arena/`, versioned cache with 9 entries, WebGL renderer (type 2), menu visible.
+  - Online match: 12/12 bots, 901 food. With the network cut: reload shows the menu, a match runs (12 bots), game over shows the result and LocalStorage saves best score 50, 1 match.
+  - Mobile portrait emulation (390 × 844, touch): Play is tappable, joystick steering works (input active, heading 0.00), 12 bots, WebGL renderer.
+  - Zero console errors and page errors in both checks.
 
 ## Blockers / not verified
 
 - Real Android / iOS device testing.
-- Live GitHub Pages deployment.
 - Firefox / Safari.

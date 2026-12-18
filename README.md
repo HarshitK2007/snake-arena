@@ -2,6 +2,8 @@
 
 A single-player, mobile-first snake survival arcade game. Grow, boost, outsmart **12 AI snakes** and survive in a 4000 × 4000 arena. Runs fully in the browser, works offline as an installable PWA, and keeps all data on the device.
 
+**Play online:** https://harshitk2007.github.io/snake-arena/
+
 Built with **Phaser 4**, **TypeScript**, **Vite**, **Vitest** and **Playwright**.
 
 ---
@@ -100,13 +102,9 @@ After the first online load completes (look for the service worker installing), 
 
 ## Deploy to GitHub Pages
 
-The workflow at `.github/workflows/deploy.yml` typechecks, runs the test suite, builds the site and deploys `dist/` with GitHub Pages. Vite uses `base: './'` and the service worker uses relative paths, so the game works under a project URL such as `https://<user>.github.io/<repo>/`.
+The workflow at `.github/workflows/deploy.yml` typechecks, runs the test suite, builds the site and deploys `dist/` with GitHub Pages. Vite uses `base: './'` and the service worker uses relative paths, so the game works under a project URL.
 
-1. Create a GitHub repository (for example `snake-arena`) and push this project to the `main` branch.
-2. In the repository: **Settings → Pages → Source: GitHub Actions**.
-3. Push to `main` (or run the workflow manually). The site URL is shown in the workflow run.
-
-No secrets are needed.
+The site is deployed from `HarshitK2007/snake-arena` to **https://harshitk2007.github.io/snake-arena/** (Pages source: GitHub Actions). Every push to `main` rebuilds and redeploys it. No secrets are needed.
 
 ## Documentation
 
