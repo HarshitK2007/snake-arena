@@ -227,7 +227,7 @@ export const DEFAULT_CONFIG: GameConfig = {
     pickupLifetime: 30,
     weights: { speed: 1, double: 1.1, shield: 1.2, invincible: 0.8 },
   },
-  camera: { followLerp: 8, baseViewSize: 720, minZoom: 0.5, maxZoom: 1.0 },
+  camera: { followLerp: 12, baseViewSize: 720, minZoom: 0.5, maxZoom: 1.0 },
   minimap: { radius: 700, updateHz: 10 },
   ai: { thinkIntervalScale: 1, perceptionRadius: 650 },
 };

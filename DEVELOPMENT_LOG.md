@@ -100,6 +100,17 @@ Date: 2026-12-18. Environment: Windows, Bun 1.4.2, no system Node/npm. Playwrigh
 - Tests: save unit test for clamping and defaults, integration tests for the `botCount` option and a 24-bot match start (5 s, no errors), desktop Playwright test (default 12, + to 14, saved across reload, match starts with 14 bots, − back to the menu, limits 24 and 4 with disabled buttons). Menu screenshots inspected on desktop, portrait and landscape; the counter sits next to the difficulty hint in landscape.
 - Results: `tsc` clean; Vitest **104/104** pass; Playwright **29/29** pass (desktop 14, portrait 8, landscape 7).
 
+## Phase 16 — Boundary camera
+
+- Request: on handheld the boundary is hard to see. Keep the player in the middle always, but near the boundary the camera must move so the boundary is fully visible.
+- `ArenaScene`: the follow target is clamped to the arena with a margin so the view never stops short of a wall — when the player comes within `halfView - margin` of a wall, the camera stops following and shifts. `margin = min(0.2 * halfMinView, 140)` world units (about 10 % of the smaller screen side, max 140), so the red wall line sits inside the screen with a strip of space outside it. Camera bounds are expanded by the same maximum so Phaser does not undo the margin. Culling rect and mouse steering view centre now use the applied (clamped) camera position.
+- World outside the arena is filled with a dark red band (`0x2a0d13`) so the boundary is easy to tell from the play field.
+- Camera follow smoothing raised from 8 to 12 (the player lags about 17 world units at normal speed instead of 25).
+- Debug state has a new `camera` field (`x, y, zoom, left, top, right, bottom`).
+- New Playwright test on portrait and landscape: player in the screen middle at the arena centre; at the left wall and top wall the view shows at least 10 units outside the wall (max 140), the wall is on screen with the snake inside it, and the player is no longer in the middle. Screenshots inspected on both orientations.
+- Fixed a flaky abilities e2e test (snake could hit a wall in the frame when invincibility ended): the test now steers to the arena centre while it waits.
+- Results: `tsc` clean; Vitest 104/104; Playwright **31/31** pass (desktop 14, portrait 9, landscape 8).
+
 ## Blockers / not verified
 
 - Real Android / iOS device testing.

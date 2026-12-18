@@ -10,8 +10,8 @@ workspace. Nothing is copied from an expected result.
 | Typecheck | `bun x tsc --noEmit` | pass, 0 errors |
 | Unit + integration + AI (Vitest) | `bun run test` | **6 files, 104 tests, all pass** |
 | Browser: desktop (Playwright, Edge) | `bun x playwright test --project=desktop` | **14 passed** (13 desktop specs incl. abilities and enemy counter + offline PWA) |
-| Browser: mobile portrait 390 × 844 | `bun x playwright test --project=mobile-portrait` | **8 passed** (7 touch/layout specs + offline PWA) |
-| Browser: mobile landscape 844 × 390 | `bun x playwright test --project=mobile-landscape` | **7 passed** |
+| Browser: mobile portrait 390 × 844 | `bun x playwright test --project=mobile-portrait` | **9 passed** (8 touch/layout specs incl. boundary camera + offline PWA) |
+| Browser: mobile landscape 844 × 390 | `bun x playwright test --project=mobile-landscape` | **8 passed** |
 | Production build | `bun run build` | pass; `dist/sw.js` generated with 9 precached entries |
 | Stress / endurance | `bun run scripts/stress-test.ts` | pass; numbers in [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) |
 | Autopilot play test | `bun run scripts/play-test.ts` | PASSED (40 s, 2 matches, 1 death, score 161, no console errors) |
@@ -52,7 +52,7 @@ All browser tests run against the production build (`vite preview`) in Microsoft
 
 **Browser (Playwright)**
 - Desktop: menu render and WebGL renderer, enemy counter (default 12, + to 14, saved across reload, match starts with 14 bots, − works from the pause menu, stops at 24 and 4 with disabled buttons), difficulty selection saved across reload, match start (12 bots, 600+ food, 3+ pickups, live HUD), WASD steering in all four directions, arrow keys, Space boost consuming length with boost meter, mouse steering, Esc pause freezing `simTime`, resume, pause-button to main menu, game over results, new-best badge, saved record, play again, settings persistence and immediate effects (sound/vibration/minimap/left-handed/sensitivity/quality), no page scroll, no console errors, abilities (chips hidden at start, all four chips shown with countdowns when granted, faster distance with Speed, shield breaks once at the wall with grace time, second wall hit after grace is lethal, invincible keeps the snake alive at the wall).
-- Mobile portrait and landscape: menu fits viewport, Play tappable, HUD/minimap/pause/boost inside viewport and not overlapping, floating joystick follows the touch and steers (dead zone keeps heading), release hides it, multi-touch (finger 1 steers while finger 2 holds BOOST, length decreases, releasing BOOST stops boost while steering continues), rotation during play keeps the run and layout, left-handed layout mirrors controls, touch pause/resume/game over/play again, no page scroll.
+- Mobile portrait and landscape: boundary camera (player at screen middle in the open field; at the left wall and the top wall the camera shifts so the view shows 10–140 world units outside the wall, the wall and a strip outside it are on screen, the snake stays inside the wall and off the screen middle), menu fits viewport, Play tappable, HUD/minimap/pause/boost inside viewport and not overlapping, floating joystick follows the touch and steers (dead zone keeps heading), release hides it, multi-touch (finger 1 steers while finger 2 holds BOOST, length decreases, releasing BOOST stops boost while steering continues), rotation during play keeps the run and layout, left-handed layout mirrors controls, touch pause/resume/game over/play again, no page scroll.
 - Offline PWA (desktop and portrait): service worker activates and controls the page, versioned cache holds ≥ 6 of the 9 precached entries, manifest and icon reachable, with the network cut: reload shows the menu, a match runs and plays, the result and settings are saved to LocalStorage, a further offline reload shows the best score and the saved setting, and a fresh offline navigation opens the menu.
 
 ## Bugs found and fixed during development
@@ -68,6 +68,7 @@ All browser tests run against the production build (`vite preview`) in Microsoft
 9. Head-on check ran after the body check, so a symmetric clash killed one snake as a body hit — head-on now runs first and kills both.
 10. Duplicate `debugGoal` getter in `AIController` (typecheck error) — removed the extra one.
 11. Play-test autopilot used short look-ahead (150 units) and died before the pause/rotation checks at the new speed — steering now scores candidate headings by free road with predicted enemy heads; rotation window uses invincibility; pause check waits for a running match.
+12. Flaky abilities e2e test: the snake could hit a wall in the frame when invincibility ended — the test now steers to the arena centre while it waits for invincibility to end.
 
 ## AI metrics (3000 arena, 200 / 300 speed, pickups on, 60 s, seeds 101/202/303, bots only)
 

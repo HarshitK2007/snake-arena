@@ -35,6 +35,7 @@ Active abilities are shown as chips with a countdown under the HUD. Uncollected 
 - Autonomous AI opponents (12 by default) with three personalities (**Aggressor**, **Tactician**, **Opportunist**) and three difficulty levels (**Easy**, **Normal**, **Hard**). A menu counter sets the enemy count from 4 to 24 and saves it.
 - Fixed 60 Hz simulation, spatial hash broad phase, object pooling, swept collision checks for fast movement.
 - Smooth trail-based snake bodies, progressive growth with soft and hard length limits.
+- Smart camera: the player stays in the middle of the screen in the open field. Near the arena wall the camera stops following and shifts so the whole boundary is visible, with a dark red danger band outside the wall.
 - Four ability pickups (Speed, 2× Food, Shield, Invincible) with timers, shield break, ghost rendering and HUD countdown chips. Bots use pickups too.
 - Virtual joystick (floating, adjustable sensitivity, left-handed layout), multi-touch boost button, portrait and landscape layouts.
 - Main menu, HUD, minimap (nearby enemies only), pause, game-over screen with new-record badge, settings.

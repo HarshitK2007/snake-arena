@@ -53,6 +53,10 @@ interface Ring {
 }
 
 const MAX_PARTICLES = 140;
+/** Camera can show up to this many world units outside the arena wall. */
+const CAM_OUTSIDE_MAX = 140;
+/** Share of the half-view kept outside the wall when the player is at the boundary. */
+const CAM_OUTSIDE_FRAC = 0.2;
 
 /**
  * Phaser scene: fixed-timestep simulation driver + world renderer + camera.
@@ -70,6 +74,9 @@ export class ArenaScene extends Phaser.Scene {
   private accumulator = 0;
   private camX = 0;
   private camY = 0;
+  /** Camera centre actually applied last frame (after the boundary clamp). */
+  private camViewX = 0;
+  private camViewY = 0;
   private camInit = false;
   private boostSoundOn = false;
   private hudTimer = 0;
@@ -96,7 +103,9 @@ export class ArenaScene extends Phaser.Scene {
     const cfg = this.host.config;
     const cam = this.cameras.main;
     cam.setBackgroundColor('#0b1220');
-    cam.setBounds(0, 0, cfg.world.width, cfg.world.height);
+    // Bounds are a little larger than the arena so the camera can show a strip
+    // of space outside the wall when the player is at the boundary.
+    cam.setBounds(-CAM_OUTSIDE_MAX, -CAM_OUTSIDE_MAX, cfg.world.width + 2 * CAM_OUTSIDE_MAX, cfg.world.height + 2 * CAM_OUTSIDE_MAX);
 
     this.gridGfx = this.add.graphics().setDepth(0);
     this.foodGfx = this.add.graphics().setDepth(1);
@@ -147,6 +156,14 @@ export class ArenaScene extends Phaser.Scene {
     const H = cfg.world.height;
     const cell = cfg.world.gridSize;
     g.clear();
+    // Dark red band outside the arena so the boundary is easy to see when the
+    // camera shows the strip of space beyond the wall.
+    const out = CAM_OUTSIDE_MAX + 120;
+    g.fillStyle(0x2a0d13, 1);
+    g.fillRect(-out, -out, W + 2 * out, out);
+    g.fillRect(-out, H, W + 2 * out, out);
+    g.fillRect(-out, 0, out, H);
+    g.fillRect(W, 0, out, H);
     // Subtle cell grid.
     g.lineStyle(1, 0x1b2942, 1);
     for (let x = cell; x < W; x += cell) g.lineBetween(x, 0, x, H);
@@ -209,9 +226,9 @@ export class ArenaScene extends Phaser.Scene {
       if (sim.events.length > 0) this.processEvents();
     }
 
+    this.updateCameraAndZoom();
     this.renderWorld(time, dtRaw);
     this.updateHud(dtRaw);
-    this.updateCameraAndZoom();
 
     this.host.perf.frame(time, delta, simMs);
     const sample = this.host.perf.sample;
@@ -231,6 +248,25 @@ export class ArenaScene extends Phaser.Scene {
     const view = Math.min(this.scale.width, this.scale.height);
     const zoom = clamp(view / cfg.camera.baseViewSize, cfg.camera.minZoom, cfg.camera.maxZoom);
     if (Math.abs(cam.zoom - zoom) > 0.002) cam.setZoom(zoom);
+  }
+
+  /**
+   * Camera view in world units for the last rendered frame (for tests and debugging).
+   * `left/top/right/bottom` are the world edges of the visible area.
+   */
+  get cameraView(): { x: number; y: number; zoom: number; left: number; top: number; right: number; bottom: number } {
+    const zoom = this.cameras.main.zoom;
+    const halfW = this.scale.width / (2 * zoom);
+    const halfH = this.scale.height / (2 * zoom);
+    return {
+      x: this.camViewX,
+      y: this.camViewY,
+      zoom,
+      left: this.camViewX - halfW,
+      top: this.camViewY - halfH,
+      right: this.camViewX + halfW,
+      bottom: this.camViewY + halfH,
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -343,15 +379,30 @@ export class ArenaScene extends Phaser.Scene {
       this.camX += (targetX - this.camX) * k;
       this.camY += (targetY - this.camY) * k;
     }
-    cam.centerOn(this.camX, this.camY);
-
     const zoom = cam.zoom;
     const halfW = this.scale.width / (2 * zoom);
     const halfH = this.scale.height / (2 * zoom);
-    const vx0 = this.camX - halfW - 40;
-    const vy0 = this.camY - halfH - 40;
-    const vx1 = this.camX + halfW + 40;
-    const vy1 = this.camY + halfH + 40;
+    const W = cfg.world.width;
+    const H = cfg.world.height;
+    // Away from the walls the camera keeps the player at the middle of the
+    // screen. Near a wall it stops following the player and shifts so the
+    // boundary is fully visible, with a strip of space outside the wall.
+    const margin = Math.min(CAM_OUTSIDE_FRAC * Math.min(halfW, halfH), CAM_OUTSIDE_MAX);
+    const camX = W >= 2 * halfW ? clamp(this.camX, halfW - margin, W - halfW + margin) : W / 2;
+    const camY = H >= 2 * halfH ? clamp(this.camY, halfH - margin, H - halfH + margin) : H / 2;
+    this.camViewX = camX;
+    this.camViewY = camY;
+    cam.centerOn(camX, camY);
+    // Mouse steering aims from where the player is on screen, not from the screen centre.
+    this.host.input.setViewCenter(
+      (player.x - camX) * zoom + this.scale.width / 2,
+      (player.y - camY) * zoom + this.scale.height / 2,
+    );
+
+    const vx0 = camX - halfW - 40;
+    const vy0 = camY - halfH - 40;
+    const vx1 = camX + halfW + 40;
+    const vy1 = camY + halfH + 40;
 
     const quality = this.host.getQuality();
     this.drawFood(timeMs, vx0, vy0, vx1, vy1, quality);

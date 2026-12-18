@@ -18,6 +18,7 @@ Status as of 2026-12-18. `[x]` = done and verified in this workspace. `[ ]` = no
 ## AI
 
 - [x] Enemy counter in the menu: 4 to 24 bots (default 12), saved on the device, used at match start
+- [x] Camera: player centred in the open field; near a wall the camera shifts so the boundary and a dark red band outside it are fully visible
 - [x] 12 bots at match start by default
 - [x] Personalities: Aggressor, Tactician, Opportunist (shuffled each match)
 - [x] Difficulty Easy / Normal / Hard from the main menu (decision quality only, same physics)
@@ -48,7 +49,7 @@ Status as of 2026-12-18. `[x]` = done and verified in this workspace. `[ ]` = no
 ## Quality
 
 - [x] Vitest: 104/104 pass (unit, integration including abilities and enemy count, AI)
-- [x] Playwright: desktop 14/14, portrait 8/8, landscape 7/7 pass
+- [x] Playwright: desktop 14/14, portrait 9/9, landscape 8/8 pass
 - [x] Stress: 20 bots, long bodies, dense food; endurance 5 simulated minutes
 - [x] Autopilot browser play test passed
 - [x] Production build passes, tsc clean

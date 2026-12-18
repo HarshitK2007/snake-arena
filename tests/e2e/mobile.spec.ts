@@ -41,6 +41,79 @@ test.describe('Mobile touch and layout', () => {
     err.expectNoErrors();
   });
 
+  test('camera keeps the player in the middle and shows the wall fully at the boundary', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await page.locator('#btn-play').tap();
+    await waitForState(page, (s) => s.simState === 'running' && s.screen === null);
+    const size = page.viewportSize()!;
+
+    // In the open field (arena centre) the player is at the middle of the screen.
+    await page.evaluate(() => {
+      const api = (window as unknown as {
+        __snakeArena: { sim: { player: { x: number; y: number; angle: number } }; setPlayerInput(a: number, b: boolean): void };
+      }).__snakeArena;
+      api.sim.player.x = 1500;
+      api.sim.player.y = 1500;
+      api.sim.player.angle = 0;
+      api.setPlayerInput(0, false);
+    });
+    await page.waitForTimeout(450);
+    const mid = await getState(page);
+    expect(mid.alive).toBe(true);
+    const midScreenX = (mid.x - mid.camera.x) * mid.camera.zoom + size.width / 2;
+    const midScreenY = (mid.y - mid.camera.y) * mid.camera.zoom + size.height / 2;
+    expect(Math.abs(midScreenX - size.width / 2)).toBeLessThan(50);
+    expect(Math.abs(midScreenY - size.height / 2)).toBeLessThan(50);
+
+    // Drive into the left wall with invincibility: the wall stays on screen
+    // with space outside it, so the camera must shift off the player.
+    await page.evaluate(() => {
+      const api = (window as unknown as {
+        __snakeArena: { sim: { player: { x: number; y: number; angle: number } }; grantAbility(k: string): void; setPlayerInput(a: number, b: boolean): void };
+      }).__snakeArena;
+      api.grantAbility('invincible');
+      api.sim.player.x = 40;
+      api.sim.player.y = 1500;
+      api.sim.player.angle = Math.PI;
+      api.setPlayerInput(Math.PI, false);
+    });
+    await page.waitForTimeout(900);
+    const left = await getState(page);
+    expect(left.alive).toBe(true);
+    expect(left.x).toBeLessThan(40); // pressed against the wall
+    expect(left.camera.left).toBeLessThanOrEqual(-10); // wall plus a strip outside it is visible
+    expect(left.camera.left).toBeGreaterThanOrEqual(-140); // and not too much empty space
+    const leftScreenX = (left.x - left.camera.x) * left.camera.zoom + size.width / 2;
+    expect(leftScreenX).toBeGreaterThan(20); // the snake still shows left of the wall line... inside the arena
+    expect(leftScreenX).toBeLessThan(size.width / 2 - 40); // camera moved: player is no longer in the middle
+    expect(left.camera.right).toBeGreaterThan(left.x + 100);
+    await page.screenshot({ path: `test-results/shots/${test.info().project.name}-wall-view.png` });
+
+    // Same at the top wall.
+    await page.evaluate(() => {
+      const api = (window as unknown as {
+        __snakeArena: { sim: { player: { x: number; y: number; angle: number } }; grantAbility(k: string): void; setPlayerInput(a: number, b: boolean): void };
+      }).__snakeArena;
+      api.grantAbility('invincible');
+      api.sim.player.x = 1500;
+      api.sim.player.y = 40;
+      api.sim.player.angle = -Math.PI / 2;
+      api.setPlayerInput(-Math.PI / 2, false);
+    });
+    await page.waitForTimeout(1100);
+    const top = await getState(page);
+    expect(top.alive).toBe(true);
+    expect(top.y).toBeLessThan(40);
+    expect(top.camera.top).toBeLessThanOrEqual(-10);
+    const topScreenY = (top.y - top.camera.y) * top.camera.zoom + size.height / 2;
+    expect(topScreenY).toBeGreaterThan(20);
+    expect(topScreenY).toBeLessThan(size.height / 2 - 40);
+    await page.screenshot({ path: `test-results/shots/${test.info().project.name}-top-wall-view.png` });
+    err.expectNoErrors();
+  });
+
   test('HUD, minimap, pause and boost do not overlap and stay in the viewport', async ({ page }) => {
     const err = trackErrors(page);
     await page.goto('/');

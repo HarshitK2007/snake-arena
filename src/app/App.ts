@@ -373,6 +373,7 @@ export class App implements SceneHost {
             invincible: p.invincibleTimer,
           },
           powerups: sim.powerups.count,
+          camera: self.scene.cameraView,
           input: self.input.debug,
           perf: self.perf.sample,
         };

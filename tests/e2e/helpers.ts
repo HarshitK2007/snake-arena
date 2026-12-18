@@ -22,6 +22,7 @@ export interface GameState {
   renderer: number;
   abilities: { shield: boolean; speed: number; double: number; invincible: number };
   powerups: number;
+  camera: { x: number; y: number; zoom: number; left: number; top: number; right: number; bottom: number };
   input: { joystickActive: boolean; boost: boolean; keys: string[] };
   perf: { fps: number; frameMs: number; simMs: number };
 }

@@ -328,8 +328,25 @@ test.describe('Desktop', () => {
     const moved = Math.hypot(after.x - before.x, after.y - before.y);
     expect(moved).toBeGreaterThan(125);
 
-    // Wait for invincibility to end, then drive into the left wall on purpose.
-    await waitForState(page, (st) => st.abilities.invincible === 0, 8000);
+    // Wait for invincibility to end while steering toward the arena centre
+    // (so the snake is in the open field and not at a wall when it ends),
+    // then drive into the left wall on purpose.
+    for (let i = 0; i < 60; i++) {
+      const st = await page.evaluate(() => {
+        const api = (window as unknown as {
+          __snakeArena: {
+            sim: { player: { x: number; y: number; invincibleTimer: number }; arena: { width: number; height: number } };
+            setPlayerInput(a: number, b: boolean): void;
+          };
+        }).__snakeArena;
+        const p = api.sim.player;
+        const toCenter = Math.atan2(api.sim.arena.height / 2 - p.y, api.sim.arena.width / 2 - p.x);
+        api.setPlayerInput(toCenter, false);
+        return { invincible: p.invincibleTimer };
+      });
+      if (st.invincible <= 0) break;
+      await page.waitForTimeout(120);
+    }
     await page.evaluate(() => {
       const api = (window as unknown as {
         __snakeArena: { sim: { player: { x: number; y: number; angle: number } }; setPlayerInput(a: number, b: boolean): void };
