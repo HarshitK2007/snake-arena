@@ -1,5 +1,5 @@
 import type { AbilityKind, DifficultyId } from '../config';
-import { ABILITY_LABELS, ABILITY_ORDER, SNAKE_PALETTES } from '../config';
+import { ABILITY_LABELS, ABILITY_ORDER, ENEMY_COUNT_MAX, ENEMY_COUNT_MIN, SNAKE_PALETTES } from '../config';
 import type { MatchResult } from '../world/Simulation';
 import type { MatchRecordOutcome, SaveData, Settings, VisualQuality } from '../storage/SaveManager';
 
@@ -8,6 +8,8 @@ export type ScreenName = 'menu' | 'pause' | 'gameover' | 'settings';
 export interface UIActions {
   onPlay: () => void;
   onSelectDifficulty: (difficulty: DifficultyId) => void;
+  /** New enemy count from the menu counter (already clamped by the UI). */
+  onSelectEnemyCount: (count: number) => void;
   onPauseClick: () => void;
   onResume: () => void;
   onRestart: () => void;
@@ -78,7 +80,11 @@ export class UIManager {
   private readonly menuBest = $('menu-best');
   private readonly skinsWrap = $('menu-skins');
   private readonly difficultyHint = $('difficulty-hint');
+  private readonly enemyCountEl = $('enemy-count');
+  private readonly enemyMinus = $<HTMLButtonElement>('enemy-minus');
+  private readonly enemyPlus = $<HTMLButtonElement>('enemy-plus');
   private readonly toastEl = $('toast');
+  private enemyCount = 12;
 
   private readonly setSound = $<HTMLInputElement>('set-sound');
   private readonly setVibration = $<HTMLInputElement>('set-vibration');
@@ -130,6 +136,14 @@ export class UIManager {
         if (d) this.actions.onSelectDifficulty(d);
       });
     }
+
+    // Enemy counter: − and + step the count inside the allowed range.
+    click(this.enemyMinus, () => {
+      if (this.enemyCount > ENEMY_COUNT_MIN) this.actions.onSelectEnemyCount(this.enemyCount - 1);
+    });
+    click(this.enemyPlus, () => {
+      if (this.enemyCount < ENEMY_COUNT_MAX) this.actions.onSelectEnemyCount(this.enemyCount + 1);
+    });
 
     // Settings controls fire on change (no click sound needed).
     this.setSound.addEventListener('change', () => this.actions.onSettingsChange({ soundOn: this.setSound.checked }));
@@ -238,6 +252,10 @@ export class UIManager {
       btn.setAttribute('aria-checked', String(selected));
     }
     this.difficultyHint.textContent = DIFFICULTY_HINTS[data.difficulty];
+    this.enemyCount = data.enemyCount;
+    this.enemyCountEl.textContent = String(data.enemyCount);
+    this.enemyMinus.disabled = data.enemyCount <= ENEMY_COUNT_MIN;
+    this.enemyPlus.disabled = data.enemyCount >= ENEMY_COUNT_MAX;
     this.renderSkins(data);
     this.applySettings(data.settings);
   }

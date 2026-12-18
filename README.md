@@ -15,6 +15,10 @@ Built with **Phaser 4**, **TypeScript**, **Vite**, **Vitest** and **Playwright**
 
 Base speed is 200 units/s and a snake can turn 340° per second, so turns are quick. Boost is 1.5× faster but burns length over time and leaves small food drops behind. You cannot boost below the minimum length. Kill rivals by making their heads hit your body, then collect the food they drop.
 
+### Enemy counter
+
+The **Enemies** counter in the main menu sets how many AI snakes play in the match. Use **−** and **+** to change it from 4 to 24 (default 12). The value is saved on the device and is used for the next match.
+
 ### Abilities
 
 Glowing ability pickups appear on the map. Touch one to get its ability at once (the AI snakes can collect and use them too):
@@ -28,7 +32,7 @@ Active abilities are shown as chips with a countdown under the HUD. Uncollected 
 
 ## Features
 
-- 12 autonomous AI opponents with three personalities (**Aggressor**, **Tactician**, **Opportunist**) and three difficulty levels (**Easy**, **Normal**, **Hard**).
+- Autonomous AI opponents (12 by default) with three personalities (**Aggressor**, **Tactician**, **Opportunist**) and three difficulty levels (**Easy**, **Normal**, **Hard**). A menu counter sets the enemy count from 4 to 24 and saves it.
 - Fixed 60 Hz simulation, spatial hash broad phase, object pooling, swept collision checks for fast movement.
 - Smooth trail-based snake bodies, progressive growth with soft and hard length limits.
 - Four ability pickups (Speed, 2× Food, Shield, Invincible) with timers, shield break, ghost rendering and HUD countdown chips. Bots use pickups too.
@@ -52,7 +56,7 @@ bun run preview    # serve the production build on http://127.0.0.1:4173
 ## Tests and tools
 
 ```bash
-bun run test            # Vitest: unit, integration and headless AI tests (101 tests)
+bun run test            # Vitest: unit, integration and headless AI tests (104 tests)
 bun run test:e2e        # Playwright: desktop, mobile portrait, mobile landscape, offline PWA
 bun run scripts/ai-metrics.ts normal 60 3   # AI behaviour metrics (difficulty, seconds, seeds)
 bun run scripts/stress-test.ts              # 12/20-opponent stress and 5-minute endurance run
@@ -103,7 +107,7 @@ All gameplay numbers live in `src/config.ts` and are passed through `createConfi
 - `boost`: length cost and drop interval.
 - `food`: target population (1200), hard cap, spawn rate, growth values, death and boost drops.
 - `abilities`: pickup kinds, multipliers, durations, shield grace time, pickup radius, count on the map (6 max, 4 at start), respawn interval and lifetime, spawn weights.
-- `bots`: count (12), respawn delays, spawn clearance distances.
+- `bots`: count (12; the menu counter overrides it for one match with 4–24), respawn delays, spawn clearance distances.
 - `ai`: perception radius, think intervals, difficulty and personality parameters.
 - `camera`, `sim`, `scoring`, `arena`, `render`: view size, 60 Hz step, score weights, arena size (3000 × 3000), quality tiers.
 - `DIFFICULTY` and `PERSONALITIES`: decision-quality parameters only. Bots use exactly the same physics as the player.

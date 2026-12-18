@@ -86,6 +86,26 @@ describe('SaveManager', () => {
     expect(repaired.settings.showMinimap).toBe(true);
   });
 
+  it('stores the enemy count, clamps it to 4..24 and defaults it to 12', () => {
+    expect(defaultSaveData().enemyCount).toBe(12);
+    const storage = new MemoryStorage();
+    const mgr = new SaveManager(storage);
+    mgr.setEnemyCount(18);
+    expect(mgr.get().enemyCount).toBe(18);
+    expect(new SaveManager(storage).get().enemyCount).toBe(18);
+    mgr.setEnemyCount(100);
+    expect(mgr.get().enemyCount).toBe(24);
+    mgr.setEnemyCount(0);
+    expect(mgr.get().enemyCount).toBe(4);
+    mgr.setEnemyCount(Number.NaN);
+    expect(mgr.get().enemyCount).toBe(4);
+    // Bad values in stored data fall back or clamp.
+    expect(sanitizeSave({ enemyCount: 'lots' }).enemyCount).toBe(12);
+    expect(sanitizeSave({ enemyCount: 999 }).enemyCount).toBe(24);
+    expect(sanitizeSave({ enemyCount: -5 }).enemyCount).toBe(4);
+    expect(sanitizeSave({ enemyCount: 13.9 }).enemyCount).toBe(13);
+  });
+
   it('validates settings strictly', () => {
     const s = sanitizeSettings({ sensitivity: 0.01, visualQuality: 'low', vibrationOn: false });
     expect(s.sensitivity).toBe(0.5);

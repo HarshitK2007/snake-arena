@@ -348,4 +348,49 @@ test.describe('Desktop', () => {
     await expect(page.locator('#screen-gameover')).toBeVisible({ timeout: 4000 });
     err.expectNoErrors();
   });
+
+  test('enemy counter changes the bot count, stops at the limits and is saved', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await expect(page.locator('#enemy-count')).toHaveText('12');
+    await page.locator('#enemy-plus').click();
+    await page.locator('#enemy-plus').click();
+    await expect(page.locator('#enemy-count')).toHaveText('14');
+    await page.screenshot({ path: 'test-results/shots/desktop-menu-enemies.png' });
+
+    // The value is saved and the match starts with that many bots.
+    await page.reload();
+    await waitForCanvas(page);
+    await expect(page.locator('#enemy-count')).toHaveText('14');
+    await page.locator('#btn-play').click();
+    await waitForState(page, (s) => s.simState === 'running' && s.screen === null);
+    const s = await getState(page);
+    expect(s.botCount).toBe(14);
+    expect(s.aliveBots).toBeGreaterThanOrEqual(12); // a few may die in the first frames
+
+    // Back to the menu: the counter keeps its value and the − button works.
+    await page.keyboard.press('Escape');
+    await page.locator('#btn-pause-menu').click();
+    await expect(page.locator('#screen-menu')).toBeVisible();
+    await page.locator('#enemy-minus').click();
+    await expect(page.locator('#enemy-count')).toHaveText('13');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('snake-arena-save') || '{}').enemyCount)).toBe(13);
+
+    // Limits: + stops at 24, − stops at 4 (disabled buttons ignore clicks).
+    await page.evaluate(() => {
+      const plus = document.getElementById('enemy-plus') as HTMLButtonElement;
+      for (let i = 0; i < 20; i++) plus.click();
+    });
+    await expect(page.locator('#enemy-count')).toHaveText('24');
+    await expect(page.locator('#enemy-plus')).toBeDisabled();
+    await page.evaluate(() => {
+      const minus = document.getElementById('enemy-minus') as HTMLButtonElement;
+      for (let i = 0; i < 30; i++) minus.click();
+    });
+    await expect(page.locator('#enemy-count')).toHaveText('4');
+    await expect(page.locator('#enemy-minus')).toBeDisabled();
+    await expect(page.locator('#enemy-plus')).toBeEnabled();
+    err.expectNoErrors();
+  });
 });

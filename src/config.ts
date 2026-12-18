@@ -146,6 +146,11 @@ function merge<T>(base: T, patch: DeepPartial<T> | undefined): T {
   return out as T;
 }
 
+/** Limits for the enemy (bot) counter in the menu. */
+export const ENEMY_COUNT_MIN = 4;
+export const ENEMY_COUNT_MAX = 24;
+export const ENEMY_COUNT_DEFAULT = 12;
+
 export const DEFAULT_CONFIG: GameConfig = {
   // Compact arena: 3000 x 3000 (was 4000) so action is denser.
   world: { width: 3000, height: 3000, gridSize: 150 },
@@ -197,7 +202,7 @@ export const DEFAULT_CONFIG: GameConfig = {
     pickupPadding: 4,
   },
   bots: {
-    count: 12,
+    count: ENEMY_COUNT_DEFAULT,
     respawnMinDelay: 1.5,
     respawnMaxDelay: 3.5,
     spawnMinDistPlayer: 560,

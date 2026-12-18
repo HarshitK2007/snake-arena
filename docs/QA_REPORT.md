@@ -8,8 +8,8 @@ workspace. Nothing is copied from an expected result.
 | Suite | Command | Result |
 |---|---|---|
 | Typecheck | `bun x tsc --noEmit` | pass, 0 errors |
-| Unit + integration + AI (Vitest) | `bun run test` | **6 files, 101 tests, all pass** |
-| Browser: desktop (Playwright, Edge) | `bun x playwright test --project=desktop` | **13 passed** (12 desktop specs incl. abilities + offline PWA) |
+| Unit + integration + AI (Vitest) | `bun run test` | **6 files, 104 tests, all pass** |
+| Browser: desktop (Playwright, Edge) | `bun x playwright test --project=desktop` | **14 passed** (13 desktop specs incl. abilities and enemy counter + offline PWA) |
 | Browser: mobile portrait 390 × 844 | `bun x playwright test --project=mobile-portrait` | **8 passed** (7 touch/layout specs + offline PWA) |
 | Browser: mobile landscape 844 × 390 | `bun x playwright test --project=mobile-landscape` | **7 passed** |
 | Production build | `bun run build` | pass; `dist/sw.js` generated with 9 precached entries |
@@ -24,7 +24,7 @@ All browser tests run against the production build (`vite preview`) in Microsoft
 **Unit (`tests/unit`)**
 - Snake: continuous movement, turn-rate limit (no instant 180° turns), joystick release keeps heading, unstable zero input, trail sampling spacing, initial body length behind the spawn point, growth curve, soft/hard length limits, boost speed 1.5×, boost consumes length and stops at minimum length, boost drop food.
 - Food: spawn inside arena, not inside bodies, population cap, pooling reuse, collection and growth values, death drops capped, boost drops.
-- Save: defaults, versioned format, validation and clamping of bad values, corruption recovery, storage-unavailable fallback, match record stats, skin unlocking, settings persistence.
+- Save: defaults, versioned format, validation and clamping of bad values, corruption recovery, storage-unavailable fallback, match record stats, skin unlocking, settings persistence, enemy count (default 12, clamped to 4..24, saved, bad stored values repaired).
 
 **Abilities (`tests/integration/abilities.test.ts`)**
 - Config: 3000 arena, 200 / 300 speed, 340°/s turn, 1200 food target.
@@ -41,6 +41,7 @@ All browser tests run against the production build (`vite preview`) in Microsoft
 - Self-collision ignores the safe neck region; head-on eliminates both.
 - Elimination credits the killer, releases capped food, stops the snake; bots respawn with clearance from player, enemies and walls; player death ends the match with a result.
 - 12 bots in play: they move, collect food and stay in bounds; pause freezes the simulation; restart resets the match.
+- Enemy count: `startMatch({ botCount })` builds that many bots (clamped to 24), the config count is the default; a 24-bot match spawns bots and keeps running in bounds.
 
 **AI (`tests/ai/ai.test.ts`)**
 - Perception is finite; nearby food, enemies and open space drive decisions.
@@ -50,7 +51,7 @@ All browser tests run against the production build (`vite preview`) in Microsoft
 - Headless validation (`runHeadlessBatch`): deterministic for a seed; bots forage, fight and mostly survive; personality behaviours differ; difficulty ordering holds; wall crashes are rare.
 
 **Browser (Playwright)**
-- Desktop: menu render and WebGL renderer, difficulty selection saved across reload, match start (12 bots, 600+ food, 3+ pickups, live HUD), WASD steering in all four directions, arrow keys, Space boost consuming length with boost meter, mouse steering, Esc pause freezing `simTime`, resume, pause-button to main menu, game over results, new-best badge, saved record, play again, settings persistence and immediate effects (sound/vibration/minimap/left-handed/sensitivity/quality), no page scroll, no console errors, abilities (chips hidden at start, all four chips shown with countdowns when granted, faster distance with Speed, shield breaks once at the wall with grace time, second wall hit after grace is lethal, invincible keeps the snake alive at the wall).
+- Desktop: menu render and WebGL renderer, enemy counter (default 12, + to 14, saved across reload, match starts with 14 bots, − works from the pause menu, stops at 24 and 4 with disabled buttons), difficulty selection saved across reload, match start (12 bots, 600+ food, 3+ pickups, live HUD), WASD steering in all four directions, arrow keys, Space boost consuming length with boost meter, mouse steering, Esc pause freezing `simTime`, resume, pause-button to main menu, game over results, new-best badge, saved record, play again, settings persistence and immediate effects (sound/vibration/minimap/left-handed/sensitivity/quality), no page scroll, no console errors, abilities (chips hidden at start, all four chips shown with countdowns when granted, faster distance with Speed, shield breaks once at the wall with grace time, second wall hit after grace is lethal, invincible keeps the snake alive at the wall).
 - Mobile portrait and landscape: menu fits viewport, Play tappable, HUD/minimap/pause/boost inside viewport and not overlapping, floating joystick follows the touch and steers (dead zone keeps heading), release hides it, multi-touch (finger 1 steers while finger 2 holds BOOST, length decreases, releasing BOOST stops boost while steering continues), rotation during play keeps the run and layout, left-handed layout mirrors controls, touch pause/resume/game over/play again, no page scroll.
 - Offline PWA (desktop and portrait): service worker activates and controls the page, versioned cache holds ≥ 6 of the 9 precached entries, manifest and icon reachable, with the network cut: reload shows the menu, a match runs and plays, the result and settings are saved to LocalStorage, a further offline reload shows the best score and the saved setting, and a fresh offline navigation opens the menu.
 

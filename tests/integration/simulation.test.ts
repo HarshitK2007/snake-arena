@@ -31,6 +31,44 @@ function step(sim: Simulation, steps: number, collect?: SimEvent[]): void {
   }
 }
 
+describe('Enemy count', () => {
+  it('startMatch uses the requested bot count, within the allowed range', () => {
+    const config = createConfig({ food: { targetPopulation: 0 } });
+    const sim = new Simulation(config, 7);
+    for (const [requested, expected] of [
+      [6, 6],
+      [24, 24],
+      [1, 1],
+      [99, 24],
+      [0, 0],
+    ] as const) {
+      sim.startMatch({ difficulty: 'normal', seed: 7, botCount: requested });
+      expect(sim.slots.length).toBe(expected);
+      expect(sim.snakes.length).toBe(expected + 1);
+    }
+    // Without the option, the config value is used.
+    sim.startMatch({ difficulty: 'normal', seed: 7 });
+    expect(sim.slots.length).toBe(config.bots.count);
+    expect(config.bots.count).toBe(12);
+  });
+
+  it('spawns 24 bots at match start and keeps playing', () => {
+    const config = createConfig({ bots: { count: 24 } });
+    const sim = new Simulation(config, 11);
+    sim.startMatch({ difficulty: 'normal', seed: 11 });
+    step(sim, 60 * 5);
+    expect(sim.state).toBe('running');
+    const alive = sim.slots.filter((s) => s.snake.alive).length;
+    expect(alive).toBeGreaterThanOrEqual(18);
+    for (const s of sim.snakes) {
+      expect(s.x).toBeGreaterThanOrEqual(0);
+      expect(s.x).toBeLessThanOrEqual(config.world.width);
+      expect(s.y).toBeGreaterThanOrEqual(0);
+      expect(s.y).toBeLessThanOrEqual(config.world.height);
+    }
+  });
+});
+
 describe('Player, food and growth', () => {
   it('collects food on contact, adds pending growth and grows progressively', () => {
     const { sim, config } = setup({ bots: { count: 1 } });

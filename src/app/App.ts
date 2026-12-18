@@ -21,7 +21,7 @@ const CAUSE_TEXT: Record<string, string> = {
 /** Debug/test API exposed on window.__snakeArena. */
 export interface SnakeArenaDebugApi {
   getState(): Record<string, unknown>;
-  startMatch(options?: { difficulty?: DifficultyId; seed?: number }): void;
+  startMatch(options?: { difficulty?: DifficultyId; seed?: number; botCount?: number }): void;
   pause(): void;
   resume(): void;
   toMenu(): void;
@@ -129,6 +129,10 @@ export class App implements SceneHost {
         this.save.setDifficulty(d);
         this.ui.refreshSaveView(this.save.get());
       },
+      onSelectEnemyCount: (count) => {
+        this.save.setEnemyCount(count);
+        this.ui.refreshSaveView(this.save.get());
+      },
       onPauseClick: () => this.onPauseKey(),
       onResume: () => this.resumeGame(),
       onRestart: () => this.startMatch(),
@@ -175,14 +179,15 @@ export class App implements SceneHost {
   // Match lifecycle
   // ---------------------------------------------------------------------------
 
-  startMatch(options?: { difficulty?: DifficultyId; seed?: number }): void {
+  startMatch(options?: { difficulty?: DifficultyId; seed?: number; botCount?: number }): void {
     window.clearTimeout(this.gameOverTimer);
     this.audio.unlock();
     const data = this.save.get();
     const difficulty = options?.difficulty ?? data.difficulty;
     const seed = options?.seed ?? randomSeed();
+    const botCount = options?.botCount ?? data.enemyCount;
     const palette = SNAKE_PALETTES.find((p) => p.id === data.selectedSkin) ?? SNAKE_PALETTES[0];
-    this.sim.startMatch({ difficulty, seed, playerPalette: palette });
+    this.sim.startMatch({ difficulty, seed, playerPalette: palette, botCount });
     this.gameOverShown = false;
     this.input.enabled = true;
     this.input.reset();

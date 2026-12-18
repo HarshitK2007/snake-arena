@@ -1,5 +1,5 @@
 import type { DifficultyId } from '../config';
-import { DIFFICULTY, SNAKE_PALETTES } from '../config';
+import { DIFFICULTY, ENEMY_COUNT_DEFAULT, ENEMY_COUNT_MAX, ENEMY_COUNT_MIN, SNAKE_PALETTES } from '../config';
 
 export type VisualQuality = 'low' | 'medium' | 'high';
 
@@ -21,6 +21,8 @@ export interface SaveData {
   totalMatches: number;
   totalKills: number;
   difficulty: DifficultyId;
+  /** Enemy (bot) counter chosen in the menu. */
+  enemyCount: number;
   settings: Settings;
   selectedSkin: string;
   unlockedSkins: string[];
@@ -71,6 +73,7 @@ export function defaultSaveData(): SaveData {
     totalMatches: 0,
     totalKills: 0,
     difficulty: 'normal',
+    enemyCount: ENEMY_COUNT_DEFAULT,
     settings: defaultSettings(),
     selectedSkin: SNAKE_PALETTES[0].id,
     unlockedSkins: SNAKE_PALETTES.filter((p) => p.unlockScore <= 0).map((p) => p.id),
@@ -131,6 +134,7 @@ export function sanitizeSave(raw: unknown): SaveData {
     totalMatches: Math.floor(finiteNumber(r.totalMatches, 0)),
     totalKills: Math.floor(finiteNumber(r.totalKills, 0)),
     difficulty,
+    enemyCount: Math.floor(finiteNumber(r.enemyCount, d.enemyCount, ENEMY_COUNT_MIN, ENEMY_COUNT_MAX)),
     settings: sanitizeSettings(r.settings),
     selectedSkin,
     unlockedSkins: Array.from(unlocked),
@@ -228,6 +232,15 @@ export class SaveManager {
       this.data.difficulty = difficulty;
       this.save();
     }
+  }
+
+  /** Set the enemy count, clamped to the allowed range, and persist. */
+  setEnemyCount(count: number): void {
+    if (!Number.isFinite(count)) return;
+    const next = Math.min(ENEMY_COUNT_MAX, Math.max(ENEMY_COUNT_MIN, Math.floor(count)));
+    if (next === this.data.enemyCount) return;
+    this.data.enemyCount = next;
+    this.save();
   }
 
   selectSkin(id: string): boolean {

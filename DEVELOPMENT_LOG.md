@@ -92,6 +92,14 @@ Date: 2026-12-18. Environment: Windows, Bun 1.4.2, no system Node/npm. Playwrigh
 - Results: `tsc --noEmit` clean; Vitest **101/101** pass (6 files); Playwright **28/28** pass (desktop 13 incl. new abilities spec, portrait 8, landscape 7); `stress-test.ts` pass (12 bots 0.39 ms avg, 20 bots 0.62 ms, 20 bots long bodies 1.18 ms avg, heap flat); `play-test.ts` PASSED (40 s, 2 matches, 1 death, score 161, 139 fps avg, 0 errors); AI metrics (60 s, seeds 101/202/303): Easy 2.0, Normal 6.33, Hard 4.33 bot kills/min, 0 wall deaths, personality differences kept. Head-on deaths now count both snakes, so bot deaths per match are higher than before (4.7 / 9.0 / 6.3).
 - Screenshots of the ability HUD chips, pickups on the map, ghost rendering and mobile portrait gameplay inspected.
 
+## Phase 15 — Enemy counter
+
+- Request: a counter to increase the enemy count.
+- Main menu has an **Enemies** row with **−** / **+** buttons and a value from 4 to 24 (default 12). Buttons disable at the limits. The value is saved in LocalStorage (`enemyCount`, old saves get 12) and is read when a match starts.
+- `Simulation.startMatch` takes an optional `botCount` (clamped to 24 by the simulation); `App.startMatch` passes the saved value. `config.ts` exports `ENEMY_COUNT_MIN`, `ENEMY_COUNT_MAX`, `ENEMY_COUNT_DEFAULT`.
+- Tests: save unit test for clamping and defaults, integration tests for the `botCount` option and a 24-bot match start (5 s, no errors), desktop Playwright test (default 12, + to 14, saved across reload, match starts with 14 bots, − back to the menu, limits 24 and 4 with disabled buttons). Menu screenshots inspected on desktop, portrait and landscape; the counter sits next to the difficulty hint in landscape.
+- Results: `tsc` clean; Vitest **104/104** pass; Playwright **29/29** pass (desktop 14, portrait 8, landscape 7).
+
 ## Blockers / not verified
 
 - Real Android / iOS device testing.

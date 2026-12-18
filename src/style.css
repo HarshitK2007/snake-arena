@@ -596,6 +596,65 @@ body.left-handed .boost-label {
   min-height: 16px;
 }
 
+/* Enemy counter (− count +) */
+.enemy-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 12px;
+  background: rgba(6, 10, 20, 0.45);
+  border: 1px solid var(--panel-border);
+}
+
+.enemy-label {
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.counter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.count-btn {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  background: rgba(30, 44, 70, 0.85);
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1;
+  touch-action: manipulation;
+  transition: transform 0.08s ease, opacity 0.12s ease;
+}
+
+.count-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.count-btn:disabled {
+  opacity: 0.35;
+}
+
+.count-value {
+  min-width: 34px;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
 /* Buttons */
 .btn {
   width: 100%;
@@ -1003,7 +1062,7 @@ body.left-handed .boost-label {
     grid-template-areas:
       'brand preview'
       'diff diff'
-      'hint hint'
+      'hint enemy'
       'play play'
       'best skins'
       'settings controls';
@@ -1029,6 +1088,20 @@ body.left-handed .boost-label {
   .menu-panel .hint {
     grid-area: hint;
     margin: -3px 0 0;
+    text-align: left;
+  }
+  .menu-panel .enemy-row {
+    grid-area: enemy;
+    padding: 3px 5px 3px 10px;
+  }
+  .menu-panel .count-btn {
+    width: 30px;
+    height: 30px;
+    font-size: 18px;
+  }
+  .menu-panel .count-value {
+    min-width: 28px;
+    font-size: 16px;
   }
   #btn-play {
     grid-area: play;

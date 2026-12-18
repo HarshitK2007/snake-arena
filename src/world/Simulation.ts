@@ -3,6 +3,7 @@ import {
   BOT_NAMES,
   BOT_PALETTES,
   DIFFICULTY,
+  ENEMY_COUNT_MAX,
   PERSONALITIES,
   PERSONALITY_ORDER,
   SNAKE_PALETTES,
@@ -45,6 +46,8 @@ export interface MatchOptions {
   difficulty: DifficultyId;
   seed: number;
   playerPalette?: Palette;
+  /** Number of enemies for this match (defaults to config.bots.count). */
+  botCount?: number;
 }
 
 export interface BotSlot {
@@ -163,7 +166,8 @@ export class Simulation implements AISensor {
     this.player.bindConfig(cfg.snake);
 
     // --- Build bot roster with randomized personalities and palettes ---
-    const count = Math.max(0, cfg.bots.count);
+    const requested = options.botCount ?? cfg.bots.count;
+    const count = Math.max(0, Math.min(ENEMY_COUNT_MAX, Math.floor(requested)));
     const personalities: PersonalityId[] = [];
     for (let i = 0; i < count; i++) personalities.push(PERSONALITY_ORDER[i % PERSONALITY_ORDER.length]);
     this.rng.shuffle(personalities);
