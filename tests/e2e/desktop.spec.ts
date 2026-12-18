@@ -410,4 +410,52 @@ test.describe('Desktop', () => {
     await expect(page.locator('#enemy-plus')).toBeEnabled();
     err.expectNoErrors();
   });
+
+  test('leaderboard shows the top 5, the player as You and coloured NPCs', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await startGame(page);
+    // The fullscreen button is for handheld (touch) devices only.
+    await expect(page.locator('#btn-fullscreen')).toBeHidden();
+    const rows = page.locator('#leaderboard li');
+    await expect(rows).toHaveCount(5);
+    await page.waitForTimeout(250);
+    const info = await rows.evaluateAll((els) =>
+      els.map((el) => ({
+        name: (el.querySelector('.lb-name') as HTMLElement).textContent ?? '',
+        nameColor: getComputedStyle(el.querySelector('.lb-name') as HTMLElement).color,
+        dotColor: getComputedStyle(el.querySelector('.lb-dot') as HTMLElement).backgroundColor,
+        len: Number((el.querySelector('.lb-len') as HTMLElement).textContent),
+      })),
+    );
+    // Sorted by length (longest first); every row has a snake colour and a length.
+    for (let i = 0; i < info.length; i++) {
+      expect(info[i].len).toBeGreaterThan(0);
+      expect(info[i].dotColor).toMatch(/^rgb\(/);
+      expect(info[i].nameColor).toMatch(/^rgb\(/);
+      if (i > 0) expect(info[i - 1].len).toBeGreaterThanOrEqual(info[i].len);
+    }
+    // See-through box in the top-right corner.
+    const box = await page.locator('#leaderboard').evaluate((el) => {
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      const parts = cs.backgroundColor.match(/rgba?\(([^)]+)\)/)?.[1].split(',') ?? [];
+      return { alpha: parts.length > 3 ? Number(parts[3]) : 1, right: r.right, top: r.top };
+    });
+    expect(box.alpha).toBeGreaterThan(0.1);
+    expect(box.alpha).toBeLessThan(0.6);
+    expect(box.right).toBeGreaterThan(1280 - 40);
+    expect(box.top).toBeLessThan(280);
+
+    // With most bots gone the player is in the top 5 and shown as "You".
+    await page.evaluate(() => {
+      const api = (window as unknown as { __snakeArena: { killSnake(id: number): void } }).__snakeArena;
+      for (let id = 1; id <= 8; id++) api.killSnake(id);
+    });
+    await expect(page.locator('#leaderboard li.you')).toHaveCount(1, { timeout: 1500 });
+    await expect(page.locator('#leaderboard li.you .lb-name')).toHaveText('You');
+    await page.screenshot({ path: 'test-results/shots/desktop-leaderboard.png' });
+    err.expectNoErrors();
+  });
 });

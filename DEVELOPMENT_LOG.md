@@ -111,6 +111,14 @@ Date: 2026-12-18. Environment: Windows, Bun 1.4.2, no system Node/npm. Playwrigh
 - Fixed a flaky abilities e2e test (snake could hit a wall in the frame when invincibility ended): the test now steers to the arena centre while it waits.
 - Results: `tsc` clean; Vitest 104/104; Playwright **31/31** pass (desktop 14, portrait 9, landscape 8).
 
+## Phase 17 — Leaderboard and fullscreen
+
+- Request: a transparent leaderboard in the top-right corner (top 5, "You" for the player, colours for the NPCs) and a fullscreen mode for handheld.
+- Leaderboard: `<ol id="leaderboard">` under the boost meter in the HUD right column (mirrored to the left side in left-handed layout). `ArenaScene.topLeaders()` takes the five longest living snakes (longest first, ties keep spawn order so the player is first among equal lengths) and passes them in `HudState.leaders`; `UIManager.updateLeaderboard` rebuilds the rows only when the data changes. Each row: colour dot and name in the snake's body colour, length at the right; the player's row shows **You** with a green tint. Background alpha 0.32 (see-through). Compact sizes in the short landscape layout.
+- Fullscreen: `<button id="btn-fullscreen">` in a `.hud-buttons` row left of Pause. Shown only when the device has a coarse pointer (touch screen) and `document.fullscreenEnabled`; hidden on desktop. Toggles `document.documentElement.requestFullscreen({ navigationUI: 'hide' })` / `document.exitFullscreen()`; icon and label switch on `fullscreenchange`.
+- Tests: desktop Playwright test (button hidden on desktop, 5 rows, sorted by length, every row has a snake colour, alpha between 0.1 and 0.6, box at the top right, after 8 bots are removed the player row shows "You"); mobile portrait and landscape tests (leaderboard inside the viewport and clear of boost, minimap, pause, stats and fullscreen buttons, in the right half above the boost button; fullscreen button enters fullscreen with the exit icon and leaves again). One test bug fixed: `/on/` matched "icon-btn", now checks the class list.
+- Results: `tsc` clean; Vitest 104/104; Playwright **34/34** pass (desktop 15, portrait 10, landscape 9). Screenshots of gameplay with the leaderboard (desktop, portrait, landscape, left-handed) and the fullscreen button inspected.
+
 ## Blockers / not verified
 
 - Real Android / iOS device testing.

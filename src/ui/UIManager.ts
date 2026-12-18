@@ -34,6 +34,16 @@ export interface HudAbility {
   time: number | null;
 }
 
+export interface HudLeader {
+  id: number;
+  /** "You" for the player, the snake name for bots. */
+  name: string;
+  length: number;
+  /** CSS colour (#rrggbb) from the snake palette. */
+  color: string;
+  you: boolean;
+}
+
 export interface HudState {
   score: number;
   length: number;
@@ -41,6 +51,8 @@ export interface HudState {
   boostFraction: number;
   boosting: boolean;
   abilities: HudAbility[];
+  /** Top 5 living snakes, longest first. */
+  leaders: HudLeader[];
 }
 
 export function formatTime(seconds: number): string {
@@ -94,12 +106,14 @@ export class UIManager {
   private readonly setSensValue = $('set-sens-value');
   private readonly qualityBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.seg-btn'));
   private readonly diffBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.diff-btn'));
+  private readonly leaderList = $<HTMLOListElement>('leaderboard');
+  private readonly fullscreenBtn = $<HTMLButtonElement>('btn-fullscreen');
 
   private currentScreen: ScreenName | null = null;
   private settingsReturn: ScreenName = 'menu';
   private toastTimer = 0;
   private hintTimer = 0;
-  private lastHud = { score: -1, length: -1, time: '', boost: -1, low: false, boosting: false, abilities: '' };
+  private lastHud = { score: -1, length: -1, time: '', boost: -1, low: false, boosting: false, abilities: '', leaders: '' };
   private readonly abChips = {} as Record<AbilityKind, HTMLElement>;
   private readonly abTexts = {} as Record<AbilityKind, HTMLElement>;
 
@@ -145,6 +159,8 @@ export class UIManager {
       if (this.enemyCount < ENEMY_COUNT_MAX) this.actions.onSelectEnemyCount(this.enemyCount + 1);
     });
 
+    this.setupFullscreen();
+
     // Settings controls fire on change (no click sound needed).
     this.setSound.addEventListener('change', () => this.actions.onSettingsChange({ soundOn: this.setSound.checked }));
     this.setVibration.addEventListener('change', () =>
@@ -168,6 +184,33 @@ export class UIManager {
         this.actions.onSettingsChange({ visualQuality: q });
       });
     }
+  }
+
+  /** Fullscreen toggle for handheld devices (touch screens with Fullscreen API support). */
+  private setupFullscreen(): void {
+    const btn = this.fullscreenBtn;
+    const supported = typeof document !== 'undefined' && document.fullscreenEnabled === true;
+    const touch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true;
+    if (!supported || !touch) {
+      btn.classList.add('hidden');
+      return;
+    }
+    btn.classList.remove('hidden');
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.actions.onUiSound();
+      if (document.fullscreenElement) {
+        void document.exitFullscreen?.().catch(() => undefined);
+      } else {
+        void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => undefined);
+      }
+    });
+    document.addEventListener('fullscreenchange', () => {
+      const on = Boolean(document.fullscreenElement);
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-label', on ? 'Exit fullscreen' : 'Enter fullscreen');
+      btn.title = on ? 'Exit fullscreen' : 'Fullscreen';
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -235,7 +278,7 @@ export class UIManager {
     this.showScreen(null);
     this.hud.classList.remove('hidden');
     document.body.classList.add('playing');
-    this.lastHud = { score: -1, length: -1, time: '', boost: -1, low: false, boosting: false, abilities: '' };
+    this.lastHud = { score: -1, length: -1, time: '', boost: -1, low: false, boosting: false, abilities: '', leaders: '' };
   }
 
   hideHud(): void {
@@ -356,6 +399,32 @@ export class UIManager {
           active.time === null ? ABILITY_LABELS[kind] : `${ABILITY_LABELS[kind]} ${Math.ceil(active.time)}s`;
       }
     }
+    this.updateLeaderboard(state.leaders);
+  }
+
+  /** Top 5 list: rank order, colour dot, name ("You" for the player) and length. */
+  private updateLeaderboard(leaders: HudLeader[]): void {
+    const key = leaders.map((x) => `${x.id}:${x.name}:${x.length}:${x.color}:${x.you ? 1 : 0}`).join('|');
+    if (key === this.lastHud.leaders) return;
+    this.lastHud.leaders = key;
+    const rows: HTMLLIElement[] = [];
+    for (const e of leaders) {
+      const li = document.createElement('li');
+      if (e.you) li.className = 'you';
+      const dot = document.createElement('span');
+      dot.className = 'lb-dot';
+      dot.style.background = e.color;
+      const name = document.createElement('span');
+      name.className = 'lb-name';
+      name.textContent = e.name;
+      name.style.color = e.color;
+      const len = document.createElement('span');
+      len.className = 'lb-len';
+      len.textContent = String(e.length);
+      li.append(dot, name, len);
+      rows.push(li);
+    }
+    this.leaderList.replaceChildren(...rows);
   }
 
   showHint(text: string, durationMs = 4500): void {

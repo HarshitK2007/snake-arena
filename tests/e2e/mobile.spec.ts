@@ -132,7 +132,10 @@ test.describe('Mobile touch and layout', () => {
     const minimap = await rectOf(page, '#minimap-wrap');
     const pause = await rectOf(page, '#btn-pause');
     const stats = await rectOf(page, '.hud-stats');
-    for (const [name, r] of Object.entries({ boost, minimap, pause, stats })) {
+    await expect(page.locator('#leaderboard li')).toHaveCount(5);
+    const leader = await rectOf(page, '#leaderboard');
+    const fullscreen = await rectOf(page, '#btn-fullscreen');
+    for (const [name, r] of Object.entries({ boost, minimap, pause, stats, leader, fullscreen })) {
       expect(r.x, `${name} left edge`).toBeGreaterThanOrEqual(0);
       expect(r.y, `${name} top edge`).toBeGreaterThanOrEqual(0);
       expect(r.x + r.width, `${name} right edge`).toBeLessThanOrEqual(size.width + 1);
@@ -140,12 +143,41 @@ test.describe('Mobile touch and layout', () => {
     }
     expect(boxesOverlap(boost, minimap)).toBe(false);
     expect(boxesOverlap(boost, pause)).toBe(false);
+    expect(boxesOverlap(boost, leader)).toBe(false);
     expect(boxesOverlap(minimap, pause)).toBe(false);
     expect(boxesOverlap(minimap, stats)).toBe(false);
+    expect(boxesOverlap(minimap, leader)).toBe(false);
+    expect(boxesOverlap(pause, leader)).toBe(false);
+    expect(boxesOverlap(fullscreen, pause)).toBe(false);
+    expect(boxesOverlap(stats, leader)).toBe(false);
+    // Leaderboard is in the right half (top-right corner area), above the boost button.
+    expect(leader.x + leader.width / 2).toBeGreaterThan(size.width / 2);
+    expect(leader.y + leader.height).toBeLessThan(boost.y);
     // Boost button is in the lower right for the default (right-handed) layout.
     expect(boost.x + boost.width / 2).toBeGreaterThan(size.width / 2);
     expect(boost.y + boost.height / 2).toBeGreaterThan(size.height / 2);
     await page.screenshot({ path: `test-results/shots/${test.info().project.name}-gameplay.png` });
+    err.expectNoErrors();
+  });
+
+  test('fullscreen button enters and exits fullscreen on handheld', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await page.locator('#btn-play').tap();
+    await waitForState(page, (s) => s.simState === 'running' && s.screen === null);
+    const btn = page.locator('#btn-fullscreen');
+    await expect(btn).toBeVisible();
+    expect(await page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+    await btn.tap();
+    await page.waitForFunction(() => document.fullscreenElement !== null, undefined, { timeout: 3000 });
+    await expect(btn).toHaveAttribute('aria-label', 'Exit fullscreen');
+    expect(await btn.evaluate((el) => el.classList.contains('on'))).toBe(true);
+    await page.screenshot({ path: `test-results/shots/${test.info().project.name}-fullscreen.png` });
+    await btn.tap();
+    await page.waitForFunction(() => document.fullscreenElement === null, undefined, { timeout: 3000 });
+    await expect(btn).toHaveAttribute('aria-label', 'Enter fullscreen');
+    expect(await btn.evaluate((el) => el.classList.contains('on'))).toBe(false);
     err.expectNoErrors();
   });
 

@@ -5,7 +5,7 @@ import type { PerfMonitor } from '../perf/PerfMonitor';
 import { MinimapRenderer } from '../render/MinimapRenderer';
 import type { TrailPoint } from '../snake/Snake';
 import type { VisualQuality } from '../storage/SaveManager';
-import type { HudAbility, HudState } from '../ui/UIManager';
+import type { HudAbility, HudLeader, HudState } from '../ui/UIManager';
 import type { Food } from '../world/FoodManager';
 import type { Powerup } from '../world/PowerupManager';
 import type { SimEvent, Simulation } from '../world/Simulation';
@@ -53,6 +53,7 @@ interface Ring {
 }
 
 const MAX_PARTICLES = 140;
+const LEADERBOARD_SIZE = 5;
 /** Camera can show up to this many world units outside the arena wall. */
 const CAM_OUTSIDE_MAX = 140;
 /** Share of the half-view kept outside the wall when the player is at the boundary. */
@@ -638,7 +639,15 @@ export class ArenaScene extends Phaser.Scene {
       if (player.doubleFoodTimer > 0) abilities.push({ kind: 'double', time: player.doubleFoodTimer });
       if (player.shield) abilities.push({ kind: 'shield', time: null });
       if (player.invincibleTimer > 0) abilities.push({ kind: 'invincible', time: player.invincibleTimer });
-      host.setHud({ score, length, time: timeSec, boostFraction, boosting: player.boosting && player.alive, abilities });
+      host.setHud({
+        score,
+        length,
+        time: timeSec,
+        boostFraction,
+        boosting: player.boosting && player.alive,
+        abilities,
+        leaders: this.topLeaders(),
+      });
     }
 
     this.minimapTimer -= dt;
@@ -646,6 +655,24 @@ export class ArenaScene extends Phaser.Scene {
       this.minimapTimer = 1 / Math.max(1, host.config.minimap.updateHz);
       if (this.minimap && host.getShowMinimap()) this.minimap.render(sim);
     }
+  }
+
+  /** The five longest living snakes, longest first. The player is shown as "You". */
+  private topLeaders(): HudLeader[] {
+    const alive = this.host.sim.snakes.filter((s) => s.alive);
+    alive.sort((a, b) => b.length - a.length);
+    const out: HudLeader[] = [];
+    for (let i = 0; i < alive.length && i < LEADERBOARD_SIZE; i++) {
+      const s = alive[i];
+      out.push({
+        id: s.id,
+        name: s.isPlayer ? 'You' : s.name,
+        length: Math.floor(s.length),
+        color: `#${s.palette.body.toString(16).padStart(6, '0')}`,
+        you: s.isPlayer,
+      });
+    }
+    return out;
   }
 }
 

@@ -45,9 +45,19 @@
             </div>
           </div>
           <div class="hud-right">
-            <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause game" title="Pause (Esc)">
-              <span class="pause-icon" aria-hidden="true"></span>
-            </button>
+            <div class="hud-buttons">
+              <button id="btn-fullscreen" class="icon-btn hidden" type="button" aria-label="Enter fullscreen" title="Fullscreen">
+                <svg class="fs-enter" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
+                  <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <svg class="fs-exit" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
+                  <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+              <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause game" title="Pause (Esc)">
+                <span class="pause-icon" aria-hidden="true"></span>
+              </button>
+            </div>
             <div id="minimap-wrap" class="minimap-wrap">
               <canvas id="minimap" width="132" height="132" aria-label="Minimap"></canvas>
             </div>
@@ -55,6 +65,7 @@
               <span class="boost-label">Boost</span>
               <div class="boost-bar"><div id="boost-fill" class="boost-fill"></div></div>
             </div>
+            <ol id="leaderboard" class="leaderboard" aria-label="Top 5 snakes"></ol>
           </div>
         </div>
         <div id="hud-hint" class="hud-hint">Steer with the left side · hold BOOST to speed up</div>
