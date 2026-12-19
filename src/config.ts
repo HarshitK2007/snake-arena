@@ -7,6 +7,8 @@
 export interface SnakeConfig {
   normalSpeed: number;
   boostSpeed: number;
+  /** Speed multiplier for the god snake (always faster than other snakes). */
+  godSpeedMultiplier: number;
   maxTurnRateDeg: number;
   startLength: number;
   minLength: number;
@@ -158,6 +160,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   snake: {
     normalSpeed: 200,
     boostSpeed: 300,
+    godSpeedMultiplier: 1.35,
     // Sharp steering: 340 degrees per second (was 180).
     maxTurnRateDeg: 340,
     startLength: 40,
@@ -282,8 +285,10 @@ export interface Palette {
   gradient?: number[];
   /** Special face skins: face image path (in public/). */
   face?: string;
-  /** Special face skins: secret name (lowercase) that unlocks the skin. */
+  /** Special face skins: secret code (lowercase) that unlocks the skin. */
   unlockName?: string;
+  /** God snake: cannot die, gets 2x food and moves faster than other snakes. */
+  god?: boolean;
 }
 
 /** Snake color options. The first entries are available from the start. */
@@ -306,6 +311,10 @@ export const SNAKE_PALETTES: Palette[] = [
   {
     id: 'jiya', name: 'Jiya', body: 0xc79a6b, bodyDark: 0x3e5c3a, head: 0xe8c39e, accent: 0x2f4a2b, eye: 0xffffff, unlockScore: 0,
     gradient: [0xe8c39e, 0xc79a6b, 0x3e5c3a], face: './faces/jiya.png', unlockName: 'jiya',
+  },
+  {
+    id: 'modi', name: 'Modi', body: 0xff9a3c, bodyDark: 0x4e9a5a, head: 0xffe0b0, accent: 0x7c3a0c, eye: 0x1c1917, unlockScore: 0,
+    gradient: [0xffb04a, 0xffe9c4, 0x4e9a5a], face: './faces/modi.png', unlockName: 'godmodi', god: true,
   },
 ];
 

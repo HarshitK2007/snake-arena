@@ -24,7 +24,8 @@ Last updated: 2026-12-18
 - **No online leaderboard, accounts, multiplayer or cloud saves** — by design (local only).
 - **PWA install prompt** is not custom-built; installation uses the browser's own install UI. The first-ever load needs a network connection.
 - **Service worker update** shows a "Reload" toast; the update is not applied silently mid-match (intentional).
-- **Secret face snakes** (Suhana, Garima, Jiya) are local only: the code check runs in the browser and the save file can be edited by hand. Only one hidden `?` snake is shown at a time; after an unlock the next one appears behind the same button. The codes are the names `suhana`, `garima` and `jiya` (the dialog gives no hint). The face photos are small round crops (160 × 160), so the face is simple in play, and the head photo does not turn with the snake (it stays upright). On short landscape menus the extra face buttons wrap onto a second row.
+- **Secret face snakes** (Suhana, Garima, Jiya, Modi) are local only: the code check runs in the browser and the save file can be edited by hand. Only one hidden `?` snake is shown at a time; after an unlock the next one appears behind the same button. The codes are `suhana`, `garima`, `jiya` and `godmodi` (the dialog gives no hint). The face photos are small round crops (160 × 160), so the face is simple in play, and the head photo does not turn with the snake (it stays upright). On short landscape menus the extra face buttons wrap onto a second row.
+- **God snake** (`modi`, code `godmodi`): it cannot die, so a match with it has no game-over screen; use Pause → Main menu to stop. It always gets 2× food (the 2× Food pickup does not stack to 4×) and its speed is 1.35× the normal speed (plus the Speed pickup on top). In head-on clashes only the other snake dies; when it cuts another snake, that snake dies. Its code is local only, like the other secret snakes.
 
 ## Known deviation from the brief
 

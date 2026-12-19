@@ -156,11 +156,14 @@ describe('SaveManager', () => {
     expect(mgr.get().unlockedSkins).not.toContain('suhana');
     expect(mgr.get().unlockedSkins).not.toContain('garima');
     expect(mgr.get().unlockedSkins).not.toContain('jiya');
+    expect(mgr.get().unlockedSkins).not.toContain('modi');
     // A high score unlocks score skins, never the face skins.
     const big = mgr.recordMatch({ score: 99999, maxLength: 600, survivalTime: 300, kills: 10, difficulty: 'hard' });
     expect(big.unlockedSkins).not.toContain('suhana');
     expect(mgr.get().unlockedSkins).not.toContain('garima');
+    expect(mgr.get().unlockedSkins).not.toContain('modi');
     expect(sanitizeSave({ bestScore: 99999 }).unlockedSkins).not.toContain('suhana');
+    expect(sanitizeSave({ bestScore: 99999 }).unlockedSkins).not.toContain('modi');
     // Wrong names and normal skins fail.
     expect(mgr.unlockSpecialSkin('suhana', 'Suhanaa')).toBe(false);
     expect(mgr.unlockSpecialSkin('suhana', '')).toBe(false);
@@ -171,10 +174,16 @@ describe('SaveManager', () => {
     expect(mgr.get().selectedSkin).toBe('suhana');
     expect(mgr.unlockSpecialSkin('garima', 'Garima')).toBe(true);
     expect(mgr.unlockSpecialSkin('jiya', 'jIyA')).toBe(true);
+    // The god snake needs the code "godmodi", not the snake name "modi".
+    expect(mgr.unlockSpecialSkin('modi', 'modi')).toBe(false);
+    expect(mgr.unlockSpecialSkin('modi', 'god')).toBe(false);
+    expect(mgr.get().unlockedSkins).not.toContain('modi');
+    expect(mgr.unlockSpecialSkin('modi', '  GODMODI ')).toBe(true);
+    expect(mgr.get().selectedSkin).toBe('modi');
     // Saved state keeps the unlocked skins and selection.
     mgr.selectSkin('suhana');
     const reloaded = new SaveManager(mem);
-    expect(reloaded.get().unlockedSkins).toEqual(expect.arrayContaining(['suhana', 'garima', 'jiya']));
+    expect(reloaded.get().unlockedSkins).toEqual(expect.arrayContaining(['suhana', 'garima', 'jiya', 'modi']));
     expect(reloaded.get().selectedSkin).toBe('suhana');
   });
 

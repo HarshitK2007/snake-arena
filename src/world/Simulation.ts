@@ -286,8 +286,8 @@ export class Simulation implements AISensor {
       if (result.boostDropped > 0) {
         this.spawnBoostDrops(s, result.boostDropped, before);
       }
-      // Invincible snakes slide along the arena wall instead of dying on it.
-      if (s.invincibleTimer > 0) {
+      // Invincible and god snakes slide along the arena wall instead of dying on it.
+      if (s.isGod || s.invincibleTimer > 0) {
         const r = s.collisionRadius;
         s.x = clamp(s.x, r + 0.5, this.arena.width - r - 0.5);
         s.y = clamp(s.y, r + 0.5, this.arena.height - r - 0.5);
@@ -363,8 +363,8 @@ export class Simulation implements AISensor {
         const sum = s.collisionRadius + f.radius + cfg.food.pickupPadding;
         if (distanceSq(s.x, s.y, f.x, f.y) <= sum * sum) {
           this.food.remove(f);
-          // Double food ability doubles the growth of every food item.
-          const mult = s.hasDoubleFood ? cfg.abilities.doubleFoodMultiplier : 1;
+          // Double food ability and the god snake double the growth of every food item.
+          const mult = s.isGod || s.hasDoubleFood ? cfg.abilities.doubleFoodMultiplier : 1;
           const growth = f.growth * mult;
           s.stats.foodEaten++;
           s.stats.growthCollected += growth;
@@ -470,6 +470,8 @@ export class Simulation implements AISensor {
    */
   private tryMarkDeath(snake: Snake, cause: DeathCause, killer: Snake | null): void {
     if (this.deadIds.has(snake.id)) return;
+    // The god snake cannot die, no matter what hits it.
+    if (snake.isGod) return;
     if (snake.isInvincible) return;
     if (snake.shield) {
       snake.shield = false;
@@ -507,6 +509,16 @@ export class Simulation implements AISensor {
         if (!b.alive || this.deadIds.has(b.id)) continue;
         const sum = a.collisionRadius + b.collisionRadius;
         if (distanceSq(a.x, a.y, b.x, b.y) < sum * sum) {
+          // The god snake always wins the clash; the other snake dies.
+          if (a.isGod && b.isGod) continue;
+          if (a.isGod) {
+            this.tryMarkDeath(b, 'headon', a);
+            continue;
+          }
+          if (b.isGod) {
+            this.tryMarkDeath(a, 'headon', b);
+            continue;
+          }
           // A protected snake survives the clash; the other one still dies.
           const aProtected = a.isInvincible || a.shield;
           const bProtected = b.isInvincible || b.shield;
@@ -525,25 +537,32 @@ export class Simulation implements AISensor {
       for (let i = 0; i < raw.length; i++) {
         const c = raw[i];
         const sum = r + c.r;
-        let dSq: number;
         if (c.snakeId === s.id) {
+          // The god snake cannot die on its own body.
+          if (s.isGod) continue;
           // Own body: ignore the neck region behind the head, and test only
           // against the current head position. A swept test would falsely hit
           // the snake's own trail that lies along the step just travelled.
           if (c.distFromHead <= selfSafe) continue;
-          dSq = (c.x - s.x) * (c.x - s.x) + (c.y - s.y) * (c.y - s.y);
-        } else {
-          // Other snakes: swept check from the previous to the current head
-          // position so fast movement cannot tunnel through a thin body.
-          dSq = pointSegDistSq(c.x, c.y, s.prevX, s.prevY, s.x, s.y);
-        }
-        if (dSq < sum * sum) {
-          if (c.snakeId === s.id) {
+          const dx = c.x - s.x;
+          const dy = c.y - s.y;
+          if (dx * dx + dy * dy < sum * sum) {
             this.tryMarkDeath(s, 'self', null);
-          } else {
-            const other = this.snakeMap.get(c.snakeId) ?? null;
-            this.tryMarkDeath(s, 'body', other);
+            break;
           }
+          continue;
+        }
+        // Other snakes: swept check from the previous to the current head
+        // position so fast movement cannot tunnel through a thin body.
+        const dSq = pointSegDistSq(c.x, c.y, s.prevX, s.prevY, s.x, s.y);
+        if (dSq < sum * sum) {
+          const other = this.snakeMap.get(c.snakeId) ?? null;
+          if (s.isGod) {
+            // The god snake cuts through: the snake it touches dies instead.
+            if (other && !other.isGod) this.tryMarkDeath(other, 'body', s);
+            continue;
+          }
+          this.tryMarkDeath(s, 'body', other);
           break;
         }
       }

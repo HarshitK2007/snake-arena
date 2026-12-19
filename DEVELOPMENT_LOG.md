@@ -140,6 +140,17 @@ Date: 2026-12-18. Environment: Windows, Bun 1.4.2, no system Node/npm. Playwrigh
 - Also stabilised more flaky e2e checks: desktop mouse steering and mobile multi-touch now make the player invincible for the short test (random bots could end the run mid-test, the page snapshot showed the Eliminated screen); boost length checks on desktop and mobile now subtract food growth using `growth` and `pendingGrowth` in the debug state instead of assuming no food is eaten.
 - Results: `tsc` clean; Vitest **105/105** pass; Playwright **35/35** pass (desktop 16, portrait 10, landscape 9). Not tried on a real phone.
 
+## Phase 20 — God snake
+
+- Request: add a god snake from a new photo. It never dies, always gets 2× food, moves faster than other snakes, and any snake it cuts or hits dies. Its code is `godmodi`.
+- Face: the new photo was cropped around the face and saved as a 160 × 160 round PNG with a saffron ring in `public/faces/modi.png`. The original stays out of the build.
+- `src/config.ts`: `Palette` gets optional `god`; new palette `modi` (name "Modi", saffron/cream/green gradient, face `./faces/modi.png`, `unlockName: 'godmodi'`, `god: true`). `SnakeConfig` gets `godSpeedMultiplier` (default 1.35).
+- `Snake`: `isGod` getter; god speed multiplier applies to normal and boost speed in `currentSpeed`, `speed` and `advance`.
+- `Simulation`: the god snake cannot die in `tryMarkDeath` (wall, own body, other bodies, head-on); it is clamped inside the arena wall; `collectFood` always applies the 2× food multiplier; in head-on clashes the other snake dies with the god snake as killer; in head vs body checks the god snake cuts through and the touched snake dies (the god snake keeps checking other bodies). Other snakes that hit the god snake's body die as before and credit the god snake.
+- `ArenaScene`: a gold ring circles the god snake's head.
+- Tests: new `tests/unit/god.test.ts` (palette and code, faster speed, wall survival, head-on win, body cut kill with credit, 2× food growth vs normal snake); `tests/unit/save.test.ts` checks `modi` stays locked for high scores and opens only with `godmodi` (not `modi`); desktop Playwright unlock test extended (dialog has no hint about `modi` or `godmodi`, all four face snakes unlock with their codes, `  GODMODI ` unlocks Modi with his face and name, leaderboard row reads "Modi").
+- Results: `tsc` clean; Vitest **111/111** pass; Playwright **35/35** pass (desktop 16, portrait 10, landscape 9); build includes `faces/modi.png` in `dist/sw.js` (13 precached entries). Not tried on a real phone.
+
 ## Blockers / not verified
 
 - Real Android / iOS device testing.

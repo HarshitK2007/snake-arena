@@ -611,6 +611,11 @@ export class ArenaScene extends Phaser.Scene {
 
       // Ability rings around the head.
       let ring = r * 1.14 + 3.4;
+      if (pal.god) {
+        g.lineStyle(2.6, 0xffd166, 0.95);
+        g.strokeCircle(hx, hy, ring);
+        ring += 4;
+      }
       if (s.shield) {
         g.lineStyle(2.6, ABILITY_COLORS.shield, 0.95);
         g.strokeCircle(hx, hy, ring);

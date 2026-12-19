@@ -131,16 +131,26 @@ export class Snake {
     return this.invincibleTimer > 0;
   }
 
+  /** God snakes never die, always get 2x food and move faster. */
+  get isGod(): boolean {
+    return this.palette.god === true;
+  }
+
+  /** Apply the god speed and the speed ability to a base speed. */
+  private applySpeed(base: number, config: GameConfig): number {
+    const god = this.isGod ? config.snake.godSpeedMultiplier : 1;
+    const fast = this.speedTimer > 0 ? config.abilities.speedMultiplier : 1;
+    return base * god * fast;
+  }
+
   /** Speed for the current boost state, including the speed ability. */
   currentSpeed(config: GameConfig): number {
-    const base = this.boosting ? config.snake.boostSpeed : config.snake.normalSpeed;
-    return this.speedTimer > 0 ? base * config.abilities.speedMultiplier : base;
+    return this.applySpeed(this.boosting ? config.snake.boostSpeed : config.snake.normalSpeed, config);
   }
 
   /** Speed the snake moves at without boosting. */
   speed(config: GameConfig): number {
-    const base = this.boosting ? config.snake.boostSpeed : config.snake.normalSpeed;
-    return this.speedTimer > 0 ? base * config.abilities.speedMultiplier : base;
+    return this.currentSpeed(config);
   }
 
   /** Give an ability to this snake. Re-collecting refreshes the timer. */
@@ -266,7 +276,7 @@ export class Snake {
     }
 
     const baseSpeed = canBoost ? cfg.boostSpeed : cfg.normalSpeed;
-    const speed = this.speedTimer > 0 ? baseSpeed * config.abilities.speedMultiplier : baseSpeed;
+    const speed = this.applySpeed(baseSpeed, config);
     const stepLen = speed * dt;
     const px = this.x;
     const py = this.y;

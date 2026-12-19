@@ -507,7 +507,7 @@ test.describe('Desktop', () => {
     await expect(page.locator('#unlock-mystery')).toBeVisible();
     await expect(page.locator('#unlock-face')).toBeHidden();
     const modalText = (await page.locator('#unlock-card').innerText()).toLowerCase();
-    for (const name of ['suhana', 'garima', 'jiya']) expect(modalText).not.toContain(name);
+    for (const name of ['suhana', 'garima', 'jiya', 'modi', 'godmodi']) expect(modalText).not.toContain(name);
     await page.screenshot({ path: 'test-results/shots/desktop-unlock-code-dialog.png' });
 
     // Wrong code: error message, no unlock, still hidden.
@@ -532,14 +532,14 @@ test.describe('Desktop', () => {
     await expect(page.locator('#unlock-modal')).toBeHidden({ timeout: 5000 });
     await expect(page.locator('.skin-btn[data-skin="suhana"]')).not.toHaveClass(/locked/);
     await expect(page.locator('.skin-btn[data-skin="suhana"]')).toHaveClass(/selected/);
-    // Still only one hidden snake left for the other two.
+    // Still only one hidden snake left for the others.
     await expect(page.locator('.skin-btn.special')).toHaveCount(2);
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('snake-arena-save') || '{}'));
     expect(saved.unlockedSkins).toContain('suhana');
     expect(saved.selectedSkin).toBe('suhana');
 
-    // The same code box unlocks the next two snakes with their codes.
-    for (const [id, code] of [['garima', 'garima'], ['jiya', 'Jiya']] as const) {
+    // The same code box unlocks the other snakes with their codes.
+    for (const [id, code] of [['garima', 'garima'], ['jiya', 'Jiya'], ['modi', '  GODMODI ']] as const) {
       await page.locator('.skin-btn[data-skin="secret"]').click();
       await expect(page.locator('#unlock-title')).toHaveText('Secret snake');
       await expect(page.locator('#unlock-face')).toBeHidden();
@@ -551,9 +551,10 @@ test.describe('Desktop', () => {
       await expect(page.locator('#unlock-modal')).toBeHidden({ timeout: 5000 });
       await expect(page.locator(`.skin-btn[data-skin="${id}"]`)).not.toHaveClass(/locked/);
     }
-    // All three face snakes are now visible; no hidden snake button remains.
+    // All four face snakes are now visible; no hidden snake button remains.
+    await expect(page.locator('.skin-btn[data-skin="modi"] img')).toHaveAttribute('src', /modi/);
     await expect(page.locator('.skin-btn[data-skin="secret"]')).toHaveCount(0);
-    await expect(page.locator('.skin-btn.special')).toHaveCount(3);
+    await expect(page.locator('.skin-btn.special')).toHaveCount(4);
     await page.locator('.skin-btn[data-skin="suhana"]').click();
     await expect(page.locator('.skin-btn[data-skin="suhana"]')).toHaveClass(/selected/);
     await page.screenshot({ path: 'test-results/shots/desktop-menu-special-skins.png' });
@@ -569,6 +570,24 @@ test.describe('Desktop', () => {
     });
     await expect(page.locator('#leaderboard li.you .lb-name')).toHaveText('Suhana', { timeout: 1500 });
     await page.screenshot({ path: 'test-results/shots/desktop-suhana-leaderboard.png' });
+
+    // Start with the god snake: leaderboard shows "Modi".
+    await page.evaluate(() => {
+      (window as unknown as { __snakeArena: { toMenu(): void } }).__snakeArena.toMenu();
+    });
+    await expect(page.locator('#screen-menu')).toBeVisible();
+    await page.locator('.skin-btn[data-skin="modi"]').click();
+    await expect(page.locator('.skin-btn[data-skin="modi"]')).toHaveClass(/selected/);
+    await page.screenshot({ path: 'test-results/shots/desktop-menu-special-skins.png' });
+    await startGame(page);
+    expect((await getState(page)).skin).toBe('modi');
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: 'test-results/shots/desktop-modi-snake.png' });
+    await page.evaluate(() => {
+      const api = (window as unknown as { __snakeArena: { killSnake(id: number): void } }).__snakeArena;
+      for (let id = 1; id <= 8; id++) api.killSnake(id);
+    });
+    await expect(page.locator('#leaderboard li.you .lb-name')).toHaveText('Modi', { timeout: 1500 });
     err.expectNoErrors();
   });
 });
