@@ -55,7 +55,7 @@ function makeBot(
   const controller = new AIController(PERSONALITIES[personality], DIFFICULTY[difficulty], 1234, config);
   const sensor = new FakeSensor();
   const senseSelf: SensedSnake = {
-    id: 1, x, y, angle, speed: config.snake.normalSpeed, radius: snake.radius, length, boosting: false, prevX: x, prevY: y,
+    id: 1, x, y, angle, speed: config.snake.normalSpeed, radius: snake.radius, length, boosting: false, prevX: x, prevY: y, isPlayer: false,
   };
   sensor.snakes.push(senseSelf);
   return { config, snake, controller, sensor, senseSelf };
@@ -63,7 +63,7 @@ function makeBot(
 
 function addEnemy(sensor: FakeSensor, id: number, x: number, y: number, angle: number, length: number, speed = 160): SensedSnake {
   const s: SensedSnake = {
-    id, x, y, angle, speed, radius: 8 + Math.min(7, Math.max(0, length - 40) * 0.03), length, boosting: false, prevX: x, prevY: y,
+    id, x, y, angle, speed, radius: 8 + Math.min(7, Math.max(0, length - 40) * 0.03), length, boosting: false, prevX: x, prevY: y, isPlayer: false,
   };
   sensor.snakes.push(s);
   // Add a short line of body circles behind its head.
@@ -222,7 +222,7 @@ describe('AI state selection', () => {
     for (let dy = -60; dy <= 60; dy += 12) {
       bot.sensor.circles.push({ x: 2080, y: 2000 + dy, r: 12, snakeId: 9, distFromHead: 20 });
     }
-    bot.sensor.snakes.push({ id: 9, x: 2080, y: 2000, angle: Math.PI / 2, speed: 160, radius: 14, length: 100, boosting: false, prevX: 2080, prevY: 2000 });
+    bot.sensor.snakes.push({ id: 9, x: 2080, y: 2000, angle: Math.PI / 2, speed: 160, radius: 14, length: 100, boosting: false, prevX: 2080, prevY: 2000, isPlayer: false });
     const res = run(bot, 0.8);
     // It turned away instead of driving straight through the wall.
     expect(Math.abs(bot.snake.angle)).toBeGreaterThan(0.5);

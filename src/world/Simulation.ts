@@ -281,6 +281,15 @@ export class Simulation implements AISensor {
       this.snakeMap.set(id, snake);
     }
 
+    // --- Secretly give 2x growth power to a random 2-4 bots for the whole match ---
+    // At most 4 snakes may hold this power at any time.
+    const powerCount = Math.min(4, Math.min(count, 2 + Math.floor(this.rng.next() * 3)));
+    const powerIndices = this.rng.shuffle(Array.from({ length: count }, (_, i) => i));
+    for (let i = 0; i < powerCount; i++) {
+      const slot = this.slots[powerIndices[i]];
+      if (slot) slot.snake.secretPower = true;
+    }
+
     // --- Spawn the humans ---
     for (const human of humanSnakes) {
       const spawn = this.findSpawnPoint({
@@ -568,8 +577,8 @@ export class Simulation implements AISensor {
           // Dhruv's food only works some of the time. Failed food gives nothing.
           const chance = s.palette.foodChance;
           if (chance !== undefined && this.rng.next() >= chance) continue;
-          // Double food ability, the god snake and Harshit (2x) double the growth.
-          const baseMult = Math.max(s.palette.foodMultiplier ?? 1, s.isGod ? cfg.abilities.doubleFoodMultiplier : 1);
+          // Double food ability, the god snake, Harshit (2x) and secret power (2x) double the growth.
+          const baseMult = Math.max(s.palette.foodMultiplier ?? 1, s.isGod ? cfg.abilities.doubleFoodMultiplier : 1, s.secretPower ? 2 : 1);
           const mult = s.hasDoubleFood
             ? Math.max(baseMult, cfg.abilities.doubleFoodMultiplier)
             : baseMult;
@@ -1086,7 +1095,7 @@ export class Simulation implements AISensor {
       if (dx * dx + dy * dy > rSq) continue;
       let sensed = this.sensedSnakes[i];
       if (!sensed) {
-        sensed = { id: 0, x: 0, y: 0, angle: 0, speed: 0, radius: 0, length: 0, boosting: false, prevX: 0, prevY: 0 };
+        sensed = { id: 0, x: 0, y: 0, angle: 0, speed: 0, radius: 0, length: 0, boosting: false, prevX: 0, prevY: 0, isPlayer: false };
         this.sensedSnakes[i] = sensed;
       }
       sensed.id = s.id;
@@ -1099,6 +1108,7 @@ export class Simulation implements AISensor {
       sensed.radius = s.radius;
       sensed.length = s.length;
       sensed.boosting = s.boosting;
+      sensed.isPlayer = s.isPlayer;
       out.push(sensed);
     }
     return out;
@@ -1179,6 +1189,18 @@ export class Simulation implements AISensor {
     for (const slot of this.slots) if (slot.snake.alive) n++;
     return n;
   }
+
+  /** Count bots that hold the hidden 2x power (all, alive or dead). */
+  get poweredBotCount(): number {
+    let n = 0;
+    for (const slot of this.slots) if (slot.snake.secretPower) n++;
+    return n;
+  }
+  get secretPowerCount(): number { return this.poweredBotCount; }
+  get powerCount(): number { return this.poweredBotCount; }
+  get poweredCount(): number { return this.poweredBotCount; }
+  get secretPoweredCount(): number { return this.poweredBotCount; }
+  get poweredSnakes(): Snake[] { return this.slots.filter((s) => s.snake.secretPower).map((s) => s.snake); }
 }
 
 /** Local segment-distance helper (kept here to avoid importing the module namespace in hot loops). */

@@ -12,6 +12,7 @@ export interface SensedSnake {
   boosting: boolean;
   prevX: number;
   prevY: number;
+  isPlayer: boolean;
 }
 
 /** A sampled body circle from the spatial hash. */

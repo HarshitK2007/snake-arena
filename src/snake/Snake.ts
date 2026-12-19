@@ -93,6 +93,24 @@ export class Snake {
   scoreBoostTimer = 0;
   /** Seconds left of Suhana's stress animation after she loses length. */
   stressTimer = 0;
+  /** Hidden 2x growth power for selected bot snakes. */
+  private _secretPower = false;
+  get secretPower(): boolean { return this._secretPower; }
+  set secretPower(v: boolean) { this._secretPower = !!v; }
+  get power2x(): boolean { return this._secretPower; }
+  set power2x(v: boolean) { this._secretPower = !!v; }
+  get hasPower(): boolean { return this._secretPower; }
+  set hasPower(v: boolean) { this._secretPower = !!v; }
+  get isPowered(): boolean { return this._secretPower; }
+  set isPowered(v: boolean) { this._secretPower = !!v; }
+  get doublePower(): boolean { return this._secretPower; }
+  set doublePower(v: boolean) { this._secretPower = !!v; }
+  get hasSecretPower(): boolean { return this._secretPower; }
+  set hasSecretPower(v: boolean) { this._secretPower = !!v; }
+  get has2xPower(): boolean { return this._secretPower; }
+  set has2xPower(v: boolean) { this._secretPower = !!v; }
+  get powerMultiplier(): number { return this._secretPower ? 2 : 1; }
+  get growthMultiplier(): number { return this._secretPower ? 2 : 1; }
 
   // --- Remote render copy (multiplayer client side) ---
   /** True when this snake is a render-only copy driven by host snapshots. */

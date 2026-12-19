@@ -372,7 +372,7 @@ describe('AI uses powerups', () => {
     snake.spawn(1500, 1500, 0, 60, config);
     const controller = new AIController(PERSONALITIES.opportunist, DIFFICULTY.normal, 1234, config);
     const sensor = new FakeSensor();
-    const self: SensedSnake = { id: 1, x: 1500, y: 1500, angle: 0, speed: 200, radius: snake.radius, length: 60, boosting: false, prevX: 1500, prevY: 1500 };
+    const self: SensedSnake = { id: 1, x: 1500, y: 1500, angle: 0, speed: 200, radius: snake.radius, length: 60, boosting: false, prevX: 1500, prevY: 1500, isPlayer: false };
     sensor.snakes.push(self);
     if (kind) sensor.pickups.push({ id: 1, x: 1680, y: 1500, radius: config.abilities.pickupRadius, kind });
     for (let i = 0; i < 30; i++) {
@@ -402,7 +402,7 @@ describe('AI uses powerups', () => {
       if (withShield) snake.grantAbility('shield', config);
       const controller = new AIController(PERSONALITIES.opportunist, DIFFICULTY.normal, 1234, config);
       const sensor = new FakeSensor();
-      const self: SensedSnake = { id: 1, x: 1500, y: 1500, angle: 0, speed: 200, radius: snake.radius, length: 60, boosting: false, prevX: 1500, prevY: 1500 };
+      const self: SensedSnake = { id: 1, x: 1500, y: 1500, angle: 0, speed: 200, radius: snake.radius, length: 60, boosting: false, prevX: 1500, prevY: 1500, isPlayer: false };
       sensor.snakes.push(self);
       sensor.pickups.push({ id: 1, x: 1680, y: 1500, radius: config.abilities.pickupRadius, kind: 'shield' });
       sensor.foods.push({ id: 50, x: 1700, y: 1500, radius: 5, growth: 1, kind: 'normal' });

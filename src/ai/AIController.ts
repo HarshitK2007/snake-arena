@@ -266,11 +266,14 @@ export class AIController {
         const s = this.knownSnakes[i];
         if (s.id === self.id) continue;
         const dist = distance(self.x, self.y, s.x, s.y);
-        if (dist > huntRange || dist < 45) continue;
+        const range = s.isPlayer ? huntRange * 1.2 : huntRange;
+        if (dist > range || dist < 45) continue;
         const sizeRatio = self.length / Math.max(s.length, 1);
-        const minRatio = p.id === 'aggressor' ? 0.8 : 1.0;
+        const minRatio = s.isPlayer
+          ? p.id === 'aggressor' ? 0.72 : 0.9
+          : p.id === 'aggressor' ? 0.8 : 1.0;
         if (sizeRatio < minRatio) continue;
-        const prox = 1 - dist / huntRange;
+        const prox = 1 - dist / range;
         const vuln = clamp((sizeRatio - 0.7) / 0.8, 0.15, 1.2);
         const toMe = Math.atan2(self.y - s.y, self.x - s.x);
         const towardMe = Math.abs(angleDifference(s.angle, toMe)) < 0.5 && dist < 320;
@@ -286,7 +289,9 @@ export class AIController {
           if (distance(other.x, other.y, s.x, s.y) <= 250) groupCount++;
         }
         const groupBonus = 1 + groupCount * 0.05;
-        let utility = p.aggression * d.aggressionMul * prox * vuln * wallBonus * lengthDrive * 3 * groupBonus;
+        // Strong bonus for hunting the human player.
+        const playerBonus = s.isPlayer ? 1.9 : 1;
+        let utility = p.aggression * d.aggressionMul * prox * vuln * wallBonus * lengthDrive * 3 * groupBonus * playerBonus;
         if (towardMe) utility *= 1 - 0.6 * p.caution;
         if (utility <= 0.05) continue;
         if (huntingNow && this.targetId === s.id) utility *= 1.3; // target hysteresis
@@ -364,10 +369,12 @@ export class AIController {
     // --- 5. Choose between hunting and food/pickups (with hysteresis) ---
     let chooseHunt = false;
     if (bestHunt) {
+      const playerTarget = bestHunt.isPlayer;
+      const foodHyst = playerTarget ? 1.0 : hyst;
       if (bestFood || powerNow) {
-        if (huntingNow) chooseHunt = bestHuntUtility * hyst >= goalUtility;
-        else if (foodNow) chooseHunt = bestHuntUtility > goalUtility * hyst;
-        else chooseHunt = bestHuntUtility > goalUtility;
+        if (huntingNow) chooseHunt = bestHuntUtility * (playerTarget ? 1.35 : hyst) >= goalUtility;
+        else if (foodNow) chooseHunt = bestHuntUtility > goalUtility * foodHyst;
+        else chooseHunt = bestHuntUtility > goalUtility * (playerTarget ? 0.85 : 1);
       } else {
         chooseHunt = true;
       }
