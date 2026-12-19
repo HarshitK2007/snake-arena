@@ -730,6 +730,17 @@ export class UIManager {
     }
     this.roomError.classList.add('hidden');
     this.actions.onSubmitRoom(this.roomMode, name, code);
+    // Show lobby after room creation/joining
+    const stored = localStorage.getItem('room');
+    if (stored) {
+      const room = JSON.parse(stored);
+      const lobby: LobbyState = {
+        code: room.code,
+        players: room.players.map((p: any, i: number) => ({ name: p.name, index: i })),
+        bots: 0,
+      };
+      this.showLobby(lobby, 0, this.roomMode === 'create');
+    }
   }
 
   /** Show the room lobby for the local player (host or client). */

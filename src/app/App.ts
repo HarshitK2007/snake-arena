@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { ArenaScene, type SceneHost } from '../game/ArenaScene';
 import { AudioManager, vibrate } from '../audio/AudioManager';
 import { ABILITY_LABELS, createConfig, SNAKE_PALETTES, ENEMY_COUNT_MIN, ENEMY_COUNT_MAX, type AbilityKind, type DifficultyId, type GameConfig } from '../config';
+import type { LobbyState } from '../net/protocol';
 import { randomSeed } from '../core/rng';
 import { InputManager } from '../input/InputManager';
 import { PerfMonitor } from '../perf/PerfMonitor';
@@ -179,17 +180,30 @@ export class App implements SceneHost {
         this.audio.play('unlock');
       },
       onSubmitRoom: (_mode: 'create' | 'join', _name: string, _code: string) => {
-        // When creating or joining, start the match with the saved config.
-        this.startMatch({ difficulty: this.save.get().difficulty, seed: randomSeed(), botCount: this.save.get().enemyCount });
+        // UI handles room creation/joining; just close modal.
         this.ui.closeRoomModal();
       },
       onLobbyLeave: () => {
         this.returnToMenu();
       },
       onLobbyStart: () => {
-        // When host starts, close the room modal and start a regular match.
-        this.ui.closeRoomModal();
-        this.startMatch();
+        // When host starts, read room state and show lobby, then start match.
+        const stored = localStorage.getItem('room');
+        if (!stored) {
+          this.ui.showRoomError('No room found. Create a new room.');
+          return;
+        }
+        const room = JSON.parse(stored);
+        const lobby: LobbyState = {
+          code: room.code,
+          players: room.players.map((p: any) => ({ name: p.name, index: p.index })),
+          bots: 0,
+        };
+        this.ui.showLobby(lobby, 0, true);
+        // Auto-start after a short delay so UI is visible
+        setTimeout(() => {
+          this.startMatch({ difficulty: this.save.get().difficulty, seed: randomSeed(), botCount: 5 });
+        }, 1500);
       },
       onLobbyBots: (delta: number) => {
         const current = this.save.get().enemyCount;
