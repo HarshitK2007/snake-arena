@@ -701,6 +701,32 @@ export class UIManager {
         this.roomCodeInput.focus();
         return this.showRoomError('Enter the 5-letter room code.');
       }
+      // Check if room exists in localStorage
+      const stored = localStorage.getItem('room');
+      if (stored) {
+        const room = JSON.parse(stored);
+        if (room.code !== code) {
+          this.showRoomError('Invalid room code.');
+          return;
+        }
+        // Room join/create logic simplified - code validation only.
+      } else {
+        this.showRoomError('Room not found.');
+        return;
+      }
+    } else {
+      // Create room: generate code and save to localStorage
+      const roomCode = code;
+      const room = {
+        code: roomCode,
+        hostName: name,
+        players: [{ name, index: 0 }]
+      };
+      try {
+        localStorage.setItem('room', JSON.stringify(room));
+      } catch {
+        // localStorage may be full or disabled.
+      }
     }
     this.roomError.classList.add('hidden');
     this.actions.onSubmitRoom(this.roomMode, name, code);

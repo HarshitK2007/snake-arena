@@ -187,7 +187,9 @@ export class App implements SceneHost {
         this.returnToMenu();
       },
       onLobbyStart: () => {
+        // When host starts, close the room modal and start a regular match.
         this.ui.closeRoomModal();
+        this.startMatch();
       },
       onLobbyBots: (delta: number) => {
         const current = this.save.get().enemyCount;
