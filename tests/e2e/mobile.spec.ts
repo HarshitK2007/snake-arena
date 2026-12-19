@@ -244,6 +244,12 @@ test.describe('Mobile touch and layout', () => {
     const boostBox = await rectOf(page, '#btn-boost');
     const bp: Pt = { x: boostBox.x + boostBox.width / 2, y: boostBox.y + boostBox.height / 2, id: 2 };
 
+    // Stay alive (random bots or walls could end the run during the test).
+    await page.evaluate(() => {
+      const api = (window as unknown as { __snakeArena: { grantAbility(kind: string): void } }).__snakeArena;
+      api.grantAbility('invincible');
+    });
+
     // Finger 1: joystick, dragged to the right.
     await touch(cdp, 'touchStart', [{ x: p.x, y: p.y, id: 1 }]);
     await touch(cdp, 'touchMove', [{ x: p.x + 66, y: p.y, id: 1 }]);
@@ -258,9 +264,13 @@ test.describe('Mobile touch and layout', () => {
     expect(s.input.joystickActive).toBe(true);
     await expect(page.locator('#btn-boost')).toHaveClass(/active/);
     const lenStart = s.length;
+    const pendStart = s.pendingGrowth;
+    const growthStart = s.growth;
     await page.waitForTimeout(800);
     s = await getState(page);
-    expect(s.length).toBeLessThan(lenStart - 1);
+    // Length consumed = body length + pending growth lost, minus growth from food.
+    const consumed = lenStart + pendStart - (s.length + s.pendingGrowth) + (s.growth - growthStart);
+    expect(consumed).toBeGreaterThan(1.5);
     expect(s.boosting).toBe(true);
     // Steering still works while boosting.
     await touch(cdp, 'touchMove', [{ x: p.x + 66, y: p.y, id: 1 }, { x: bp.x, y: bp.y, id: 2 }]);

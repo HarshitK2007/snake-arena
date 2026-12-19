@@ -24,7 +24,7 @@ Last updated: 2026-12-18
 - **No online leaderboard, accounts, multiplayer or cloud saves** — by design (local only).
 - **PWA install prompt** is not custom-built; installation uses the browser's own install UI. The first-ever load needs a network connection.
 - **Service worker update** shows a "Reload" toast; the update is not applied silently mid-match (intentional).
-- **Special face snakes** (Suhana, Garima, Jiya) are local only: the name check runs in the browser and the save file can be edited by hand. The face photos are small round crops (160 × 160), so the face is simple in play, and the head photo does not turn with the snake (it stays upright). On short landscape menus the three face buttons wrap onto a second row.
+- **Secret face snakes** (Suhana, Garima, Jiya) are local only: the code check runs in the browser and the save file can be edited by hand. Only one hidden `?` snake is shown at a time; after an unlock the next one appears behind the same button. The codes are the names `suhana`, `garima` and `jiya` (the dialog gives no hint). The face photos are small round crops (160 × 160), so the face is simple in play, and the head photo does not turn with the snake (it stays upright). On short landscape menus the extra face buttons wrap onto a second row.
 
 ## Known deviation from the brief
 

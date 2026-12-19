@@ -127,7 +127,9 @@ test.describe('Desktop', () => {
     const during = await getState(page);
     expect(during.input.boost).toBe(true);
     expect(during.boosting).toBe(true);
-    expect(during.length).toBeLessThan(before.length - 1);
+    // Length consumed = body length + pending growth lost, minus growth from food.
+    const consumed = before.length + before.pendingGrowth - (during.length + during.pendingGrowth) + (during.growth - before.growth);
+    expect(consumed).toBeGreaterThan(2); // 0.7 s of boost consumes about 4.2
     // Boost indicator reflects remaining boost.
     const transform = await page.locator('#boost-fill').evaluate((el) => (el as HTMLElement).style.transform);
     expect(transform).toContain('scaleX');
@@ -153,12 +155,15 @@ test.describe('Desktop', () => {
         __snakeArena: {
           sim: { player: { x: number; y: number; angle: number } };
           clearPlayerInput(): void;
+          grantAbility(kind: string): void;
         };
       }).__snakeArena;
       api.sim.player.x = 1500;
       api.sim.player.y = 1500;
       api.sim.player.angle = 0;
       api.clearPlayerInput();
+      // Stay alive (random bots could hit the player during the test).
+      api.grantAbility('invincible');
     });
     await page.waitForTimeout(450);
     await page.mouse.move(1100, 360);
@@ -478,49 +483,77 @@ test.describe('Desktop', () => {
     err.expectNoErrors();
   });
 
-  test('special face snakes unlock by name, animate, and show that name on the leaderboard', async ({ page }) => {
+  test('one hidden snake unlocks the right face by code, animates, and shows that name on the leaderboard', async ({ page }) => {
     const err = trackErrors(page);
     await page.goto('/');
     await waitForCanvas(page);
-    // Three special face skins exist and start locked.
-    await expect(page.locator('.skin-btn.special')).toHaveCount(3);
-    await expect(page.locator('.skin-btn.special.locked')).toHaveCount(3);
+    // Exactly one hidden snake button: no face, no name, just a question mark.
+    await expect(page.locator('.skin-btn.special')).toHaveCount(1);
+    const mystery = page.locator('.skin-btn[data-skin="secret"]');
+    await expect(mystery).toHaveCount(1);
+    await expect(mystery.locator('img')).toHaveCount(0);
+    await expect(mystery.locator('.mystery-mark')).toHaveText('?');
+    await expect(mystery).toHaveAttribute('title', 'Secret snake');
+    await expect(page.locator('.skin-btn[data-skin="suhana"]')).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/shots/desktop-menu-hidden-snake.png' });
 
-    // Wrong name: error message, no unlock.
-    await page.locator('.skin-btn[data-skin="suhana"]').click();
+    // The code box gives no hint about any snake name.
+    await mystery.click();
     await expect(page.locator('#unlock-modal')).toBeVisible();
-    await expect(page.locator('#unlock-title')).toHaveText('Unlock Suhana');
+    await expect(page.locator('#unlock-title')).toHaveText('Secret snake');
+    await expect(page.locator('#unlock-hint')).toHaveText('Type the code here.');
+    await expect(page.locator('#unlock-input')).toHaveAttribute('placeholder', 'Type code');
     await expect(page.locator('#unlock-input')).toBeFocused();
+    await expect(page.locator('#unlock-mystery')).toBeVisible();
+    await expect(page.locator('#unlock-face')).toBeHidden();
+    const modalText = (await page.locator('#unlock-card').innerText()).toLowerCase();
+    for (const name of ['suhana', 'garima', 'jiya']) expect(modalText).not.toContain(name);
+    await page.screenshot({ path: 'test-results/shots/desktop-unlock-code-dialog.png' });
+
+    // Wrong code: error message, no unlock, still hidden.
     await page.locator('#unlock-input').fill('Suhanaa');
     await page.locator('#unlock-submit').click();
+    await expect(page.locator('#unlock-error')).toHaveText('Wrong code. Try again.');
     await expect(page.locator('#unlock-error')).toBeVisible();
     await expect(page.locator('#unlock-modal')).toBeVisible();
     const beforeUnlock = await page.evaluate(() => JSON.parse(localStorage.getItem('snake-arena-save') || '{}').unlockedSkins ?? []);
     expect(beforeUnlock).not.toContain('suhana');
 
-    // Right name in any case (outer spaces ignored): unlock animation, then selected.
+    // Right code in any case (outer spaces ignored): reveal Suhana, animate, select.
     await page.locator('#unlock-input').fill('  SUHANA ');
     await page.locator('#unlock-submit').click();
     await expect(page.locator('#unlock-modal')).toHaveClass(/unlocked/);
+    await expect(page.locator('#unlock-title')).toHaveText('Suhana unlocked!');
+    await expect(page.locator('#unlock-face')).toBeVisible();
+    await expect(page.locator('#unlock-face')).toHaveAttribute('src', /suhana/);
+    await expect(page.locator('#unlock-mystery')).toBeHidden();
     await expect(page.locator('.unlock-fx span')).toHaveCount(30);
     await page.screenshot({ path: 'test-results/shots/desktop-unlock-animation.png' });
     await expect(page.locator('#unlock-modal')).toBeHidden({ timeout: 5000 });
     await expect(page.locator('.skin-btn[data-skin="suhana"]')).not.toHaveClass(/locked/);
     await expect(page.locator('.skin-btn[data-skin="suhana"]')).toHaveClass(/selected/);
+    // Still only one hidden snake left for the other two.
+    await expect(page.locator('.skin-btn.special')).toHaveCount(2);
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('snake-arena-save') || '{}'));
     expect(saved.unlockedSkins).toContain('suhana');
     expect(saved.selectedSkin).toBe('suhana');
 
-    // The other two face snakes unlock with their own names.
-    for (const [id, name] of [['garima', 'garima'], ['jiya', 'Jiya']] as const) {
-      await page.locator(`.skin-btn[data-skin="${id}"]`).click();
+    // The same code box unlocks the next two snakes with their codes.
+    for (const [id, code] of [['garima', 'garima'], ['jiya', 'Jiya']] as const) {
+      await page.locator('.skin-btn[data-skin="secret"]').click();
+      await expect(page.locator('#unlock-title')).toHaveText('Secret snake');
+      await expect(page.locator('#unlock-face')).toBeHidden();
       await expect(page.locator('#unlock-input')).toBeFocused();
-      await page.locator('#unlock-input').fill(name);
+      await page.locator('#unlock-input').fill(code);
       await page.locator('#unlock-submit').click();
       await expect(page.locator('#unlock-modal')).toHaveClass(/unlocked/);
+      await expect(page.locator('#unlock-title')).toHaveText(`${id[0].toUpperCase()}${id.slice(1)} unlocked!`);
       await expect(page.locator('#unlock-modal')).toBeHidden({ timeout: 5000 });
       await expect(page.locator(`.skin-btn[data-skin="${id}"]`)).not.toHaveClass(/locked/);
     }
+    // All three face snakes are now visible; no hidden snake button remains.
+    await expect(page.locator('.skin-btn[data-skin="secret"]')).toHaveCount(0);
+    await expect(page.locator('.skin-btn.special')).toHaveCount(3);
     await page.locator('.skin-btn[data-skin="suhana"]').click();
     await expect(page.locator('.skin-btn[data-skin="suhana"]')).toHaveClass(/selected/);
     await page.screenshot({ path: 'test-results/shots/desktop-menu-special-skins.png' });

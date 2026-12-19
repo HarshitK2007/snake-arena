@@ -131,6 +131,15 @@ Date: 2026-12-18. Environment: Windows, Bun 1.4.2, no system Node/npm. Playwrigh
 - Fixed a startup slowdown: loading the face photos through the Phaser loader at scene create delayed the first frames and broke timing-based tests; photos now load on demand with `textures.addImage`.
 - Results: `tsc` clean; Vitest **105/105** pass; Playwright **35/35** pass (desktop 16, portrait 10, landscape 9). Screenshots of the menu with face skins, the unlock animation, the Suhana snake in play and the leaderboard with "Suhana" inspected. Not tried on a real phone.
 
+## Phase 19 — One hidden snake unlocked by code
+
+- Request: show only one hidden snake with no face and no name hint. Ask for a code instead of a snake name. The code decides which snake unlocks. After one unlock, one hidden snake stays until all three are unlocked.
+- Menu: `UIManager.renderSkins` skips locked special skins and adds one mystery button (dashed gold circle with `?`, `data-skin="secret"`, title "Secret snake") while any of the three is still locked. Unlocked face snakes stay in the picker as normal selected-able skins.
+- Code dialog: title "Secret snake", hint "Type the code here.", input placeholder "Type code", error "Wrong code. Try again.". No snake name appears anywhere before the unlock. `App` tries the code against each locked special snake (`SaveManager.unlockSpecialSkin`); the matching one is saved and selected. On success the dialog shows the face and "<Name> unlocked!", hides the input form, glows, spins the face and throws 30 confetti pieces for 1.5 s, then closes. The next locked snake then stands behind the single mystery button.
+- Tests: desktop Playwright test rewritten (one `?` button with no image and no name, dialog text has no snake names, wrong code rejected, `  SUHANA ` unlocks Suhana with reveal and animation, one mystery button stays, Garima and Jiya unlock via the same box, no mystery button after all three, leaderboard row shows "Suhana"). The unlock animation screenshot and hidden-button/dialog screenshots were inspected.
+- Also stabilised more flaky e2e checks: desktop mouse steering and mobile multi-touch now make the player invincible for the short test (random bots could end the run mid-test, the page snapshot showed the Eliminated screen); boost length checks on desktop and mobile now subtract food growth using `growth` and `pendingGrowth` in the debug state instead of assuming no food is eaten.
+- Results: `tsc` clean; Vitest **105/105** pass; Playwright **35/35** pass (desktop 16, portrait 10, landscape 9). Not tried on a real phone.
+
 ## Blockers / not verified
 
 - Real Android / iOS device testing.

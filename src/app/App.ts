@@ -154,13 +154,18 @@ export class App implements SceneHost {
       onSelectSkin: (id) => {
         if (this.save.selectSkin(id)) this.ui.refreshSaveView(this.save.get());
       },
-      onUnlockSpecialSkin: (id, name) => {
-        const ok = this.save.unlockSpecialSkin(id, name);
-        if (ok) {
-          this.ui.refreshSaveView(this.save.get());
-          this.audio.play('unlock');
+      onUnlockSpecialSkin: (code) => {
+        const data = this.save.get();
+        // The same code box opens any locked secret snake; the code picks which one.
+        for (const p of SNAKE_PALETTES) {
+          if (!p.unlockName || data.unlockedSkins.includes(p.id)) continue;
+          if (this.save.unlockSpecialSkin(p.id, code)) {
+            this.ui.refreshSaveView(this.save.get());
+            this.audio.play('unlock');
+            return p.id;
+          }
         }
-        return ok;
+        return null;
       },
       onUiSound: () => {
         this.audio.unlock();
@@ -365,6 +370,8 @@ export class App implements SceneHost {
           survivalTime: p.stats.timeAlive,
           kills: p.stats.kills,
           foodEaten: p.stats.foodEaten,
+          growth: p.stats.growthCollected,
+          pendingGrowth: p.pendingGrowth,
           boosting: p.boosting,
           alive: p.alive,
           x: p.x,

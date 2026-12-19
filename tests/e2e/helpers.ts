@@ -11,6 +11,10 @@ export interface GameState {
   survivalTime: number;
   kills: number;
   foodEaten: number;
+  /** Total growth collected from food (before it is applied to the body). */
+  growth: number;
+  /** Growth still owed to the body. */
+  pendingGrowth: number;
   boosting: boolean;
   alive: boolean;
   x: number;

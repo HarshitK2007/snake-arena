@@ -228,24 +228,25 @@
       <!-- Secret name unlock for special face snakes -->
       <div id="unlock-modal" class="unlock-modal hidden" role="dialog" aria-modal="true" aria-labelledby="unlock-title">
         <div id="unlock-card" class="unlock-card">
-          <img id="unlock-face" class="unlock-face" alt="" />
-          <h3 id="unlock-title" class="unlock-title">Unlock</h3>
-          <p id="unlock-hint" class="unlock-hint">Type the secret name to unlock this snake.</p>
+          <img id="unlock-face" class="unlock-face hidden" alt="" />
+          <div id="unlock-mystery" class="unlock-mystery" aria-hidden="true">?</div>
+          <h3 id="unlock-title" class="unlock-title">Secret snake</h3>
+          <p id="unlock-hint" class="unlock-hint">Type the code here.</p>
           <form id="unlock-form" class="unlock-form" autocomplete="off">
             <input
               id="unlock-input"
               class="unlock-input"
               type="text"
-              name="unlock-name"
-              placeholder="Enter name"
+              name="unlock-code"
+              placeholder="Type code"
               autocomplete="off"
               autocapitalize="off"
               autocorrect="off"
               spellcheck="false"
               maxlength="24"
-              aria-label="Secret name"
+              aria-label="Code"
             />
-            <p id="unlock-error" class="unlock-error hidden" role="alert">Wrong name. Try again.</p>
+            <p id="unlock-error" class="unlock-error hidden" role="alert">Wrong code. Try again.</p>
             <div class="unlock-actions">
               <button id="unlock-cancel" class="btn ghost" type="button">Cancel</button>
               <button id="unlock-submit" class="btn primary" type="submit">Unlock</button>

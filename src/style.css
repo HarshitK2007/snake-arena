@@ -841,6 +841,20 @@ body.left-handed .boost-label {
   bottom: 12px;
 }
 
+/* One hidden snake: no face, no name, just a question mark */
+.skin-btn.special.mystery {
+  border-style: dashed;
+  border-color: rgba(251, 191, 36, 0.6);
+  background: rgba(251, 191, 36, 0.08);
+  color: #fbbf24;
+}
+
+.skin-btn.special.mystery .mystery-mark {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1;
+}
+
 /* Skins */
 .skins {
   display: flex;
@@ -1206,6 +1220,27 @@ body.left-handed .boost-label {
   box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14), 0 10px 26px rgba(0, 0, 0, 0.45);
 }
 
+.unlock-mystery {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 42px;
+  font-weight: 800;
+  line-height: 1;
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.1);
+  border: 2px dashed rgba(251, 191, 36, 0.6);
+}
+
+.unlock-mystery.hidden,
+.unlock-face.hidden,
+.unlock-hint.hidden,
+.unlock-form.hidden {
+  display: none;
+}
+
 .unlock-title {
   margin: 4px 0 0;
   font-size: 20px;
@@ -1422,6 +1457,10 @@ body.left-handed .boost-label {
 
   .skin-btn.special.locked::after {
     bottom: 9px;
+  }
+
+  .skin-btn.special.mystery .mystery-mark {
+    font-size: 16px;
   }
 
   .small-panel {

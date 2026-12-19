@@ -19,8 +19,8 @@ export interface UIActions {
   onRestartFromGameOver: () => void;
   onSettingsChange: (patch: Partial<Settings>) => void;
   onSelectSkin: (id: string) => void;
-  /** Try to unlock a special face skin with the entered name. Returns true when it unlocked. */
-  onUnlockSpecialSkin: (id: string, name: string) => boolean;
+  /** Try to unlock a hidden special skin with the entered code. Returns the unlocked palette id, or null. */
+  onUnlockSpecialSkin: (code: string) => string | null;
   onUiSound: () => void;
 }
 
@@ -117,13 +117,14 @@ export class UIManager {
   private readonly unlockModal = $<HTMLDivElement>('unlock-modal');
   private readonly unlockCard = $<HTMLDivElement>('unlock-card');
   private readonly unlockFace = $<HTMLImageElement>('unlock-face');
+  private readonly unlockMystery = $('unlock-mystery');
   private readonly unlockTitle = $('unlock-title');
+  private readonly unlockHint = $('unlock-hint');
   private readonly unlockForm = $<HTMLFormElement>('unlock-form');
   private readonly unlockInput = $<HTMLInputElement>('unlock-input');
   private readonly unlockError = $('unlock-error');
   private readonly unlockCancel = $<HTMLButtonElement>('unlock-cancel');
   private readonly unlockFx = $<HTMLDivElement>('unlock-fx');
-  private pendingUnlock: Palette | null = null;
   private unlockTimer = 0;
   private unlocking = false;
 
@@ -348,11 +349,13 @@ export class UIManager {
     for (const palette of SNAKE_PALETTES) {
       const unlocked = data.unlockedSkins.includes(palette.id);
       const special = Boolean(palette.unlockName);
+      // Locked special skins stay hidden: one mystery button stands for all of them.
+      if (special && !unlocked) continue;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `skin-btn${special ? ' special' : ''}${palette.id === data.selectedSkin ? ' selected' : ''}${unlocked ? '' : ' locked'}`;
       btn.dataset.skin = palette.id;
-      const lockText = special ? 'enter the secret name to unlock' : `locked until score ${palette.unlockScore}`;
+      const lockText = `locked until score ${palette.unlockScore}`;
       btn.setAttribute('aria-label', unlocked ? `${palette.name} snake` : `${palette.name} - ${lockText}`);
       btn.title = unlocked ? palette.name : `${palette.name} (${lockText})`;
       if (special && palette.face) {
@@ -373,28 +376,51 @@ export class UIManager {
       btn.addEventListener('click', () => {
         this.actions.onUiSound();
         if (!unlocked) {
-          if (special) this.openUnlock(palette);
-          else this.showToast(`Reach a best score of ${palette.unlockScore} to unlock ${palette.name}`);
+          this.showToast(`Reach a best score of ${palette.unlockScore} to unlock ${palette.name}`);
           return;
         }
         this.actions.onSelectSkin(palette.id);
       });
       this.skinsWrap.appendChild(btn);
     }
+    // One hidden snake button while any secret snake is still locked. No face,
+    // no name and no hint: the player has to think of the code.
+    if (SNAKE_PALETTES.some((p) => p.unlockName && !data.unlockedSkins.includes(p.id))) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'skin-btn special mystery';
+      btn.dataset.skin = 'secret';
+      btn.setAttribute('aria-label', 'Secret snake - locked');
+      btn.title = 'Secret snake';
+      const mark = document.createElement('span');
+      mark.className = 'mystery-mark';
+      mark.textContent = '?';
+      btn.appendChild(mark);
+      btn.addEventListener('click', () => {
+        this.actions.onUiSound();
+        this.openMystery();
+      });
+      this.skinsWrap.appendChild(btn);
+    }
   }
 
   // ---------------------------------------------------------------------------
-  // Secret name unlock (special face snakes)
+  // Secret code unlock (hidden face snakes)
   // ---------------------------------------------------------------------------
 
-  private openUnlock(palette: Palette): void {
-    this.pendingUnlock = palette;
+  private openMystery(): void {
     this.unlocking = false;
     window.clearTimeout(this.unlockTimer);
-    this.unlockFace.src = palette.face ?? '';
-    this.unlockFace.alt = `${palette.name} face`;
-    this.unlockTitle.textContent = `Unlock ${palette.name}`;
+    // Hidden state: a question mark, no face and no name.
+    this.unlockFace.classList.add('hidden');
+    this.unlockFace.removeAttribute('src');
+    this.unlockFace.alt = '';
+    this.unlockMystery.classList.remove('hidden');
+    this.unlockTitle.textContent = 'Secret snake';
+    this.unlockHint.classList.remove('hidden');
+    this.unlockForm.classList.remove('hidden');
     this.unlockInput.value = '';
+    this.unlockInput.placeholder = 'Type code';
     this.unlockError.classList.add('hidden');
     this.unlockCard.classList.remove('unlocked', 'shake');
     this.unlockFx.replaceChildren();
@@ -410,15 +436,14 @@ export class UIManager {
     this.unlockModal.classList.remove('unlocked');
     this.unlockCard.classList.remove('unlocked', 'shake');
     this.unlockFx.replaceChildren();
-    this.pendingUnlock = null;
   }
 
   private submitUnlock(): void {
-    if (this.unlocking || !this.pendingUnlock) return;
-    const palette = this.pendingUnlock;
+    if (this.unlocking || this.unlockModal.classList.contains('hidden')) return;
     this.actions.onUiSound();
-    const ok = this.actions.onUnlockSpecialSkin(palette.id, this.unlockInput.value);
-    if (!ok) {
+    const unlockedId = this.actions.onUnlockSpecialSkin(this.unlockInput.value);
+    const palette = unlockedId ? SNAKE_PALETTES.find((p) => p.id === unlockedId) : undefined;
+    if (!palette) {
       this.unlockError.classList.remove('hidden');
       this.unlockCard.classList.remove('shake');
       void this.unlockCard.offsetWidth; // restart the shake animation
@@ -431,9 +456,17 @@ export class UIManager {
     this.playUnlockAnimation(palette);
   }
 
-  /** Celebration after the right name: card glow, face spin and confetti. */
+  /** Celebration after the right code: reveal the face and name, glow and confetti. */
   private playUnlockAnimation(palette: Palette): void {
     this.unlocking = true;
+    if (palette.face) this.unlockFace.src = palette.face;
+    this.unlockFace.alt = `${palette.name} face`;
+    this.unlockFace.classList.remove('hidden');
+    this.unlockMystery.classList.add('hidden');
+    this.unlockTitle.textContent = `${palette.name} unlocked!`;
+    this.unlockHint.classList.add('hidden');
+    this.unlockForm.classList.add('hidden');
+    this.unlockInput.blur();
     this.unlockModal.classList.add('unlocked');
     this.unlockCard.classList.add('unlocked');
     const stops = palette.gradient ?? [palette.body, palette.head];
