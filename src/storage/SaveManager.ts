@@ -11,6 +11,7 @@ export interface Settings {
   leftHanded: boolean;
   visualQuality: VisualQuality;
   showMinimap: boolean;
+  suhanaWalkOn: boolean;
 }
 
 export interface SaveData {
@@ -61,6 +62,7 @@ export function defaultSettings(): Settings {
     leftHanded: false,
     visualQuality: 'high',
     showMinimap: true,
+    suhanaWalkOn: true,
   };
 }
 
@@ -103,6 +105,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     leftHanded: bool(r.leftHanded, d.leftHanded),
     visualQuality: quality === 'low' || quality === 'medium' || quality === 'high' ? quality : d.visualQuality,
     showMinimap: bool(r.showMinimap, d.showMinimap),
+    suhanaWalkOn: bool(r.suhanaWalkOn, d.suhanaWalkOn),
   };
 }
 

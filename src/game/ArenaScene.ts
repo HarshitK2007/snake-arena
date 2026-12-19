@@ -28,6 +28,8 @@ export interface SceneHost {
     setSuhanaWalk(active: boolean): void;
   };
   getQuality(): VisualQuality;
+  /** Whether Suhana's walk sound is globally enabled (settings). */
+  isSuhanaWalkOn(): boolean;
   getShowMinimap(): boolean;
   setHud(state: HudState): void;
   /** App-level reaction to simulation events (save, game over screen, audio...). */
@@ -296,7 +298,7 @@ export class ArenaScene extends Phaser.Scene {
     }
 
     // Suhana's walk sound plays while she is on the move (not paused, dead or idle).
-    const walkNow = sim.state === 'running' && sim.player.alive && sim.player.palette.walkSound === true;
+    const walkNow = sim.state === 'running' && sim.player.alive && sim.player.palette.walkSound === true && this.host.isSuhanaWalkOn();
     if (walkNow !== this.walkSoundOn) {
       this.walkSoundOn = walkNow;
       this.host.audio.setSuhanaWalk(walkNow);

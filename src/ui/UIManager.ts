@@ -134,6 +134,7 @@ export class UIManager {
   private enemyCount = 12;
 
   private readonly setSound = $<HTMLInputElement>('set-sound');
+  private readonly setSuhanaWalk = $<HTMLInputElement>('set-suhana-walk');
   private readonly setVibration = $<HTMLInputElement>('set-vibration');
   private readonly setMinimap = $<HTMLInputElement>('set-minimap');
   private readonly setLeftHanded = $<HTMLInputElement>('set-lefthanded');
@@ -316,6 +317,9 @@ export class UIManager {
 
     // Settings controls fire on change (no click sound needed).
     this.setSound.addEventListener('change', () => this.actions.onSettingsChange({ soundOn: this.setSound.checked }));
+    this.setSuhanaWalk.addEventListener('change', () =>
+      this.actions.onSettingsChange({ suhanaWalkOn: this.setSuhanaWalk.checked }),
+    );
     this.setVibration.addEventListener('change', () =>
       this.actions.onSettingsChange({ vibrationOn: this.setVibration.checked }),
     );
@@ -631,6 +635,7 @@ export class UIManager {
 
   private refreshSettingsView(settings: Settings): void {
     this.setSound.checked = settings.soundOn;
+    this.setSuhanaWalk.checked = settings.suhanaWalkOn;
     this.setVibration.checked = settings.vibrationOn;
     this.setMinimap.checked = settings.showMinimap;
     this.setLeftHanded.checked = settings.leftHanded;

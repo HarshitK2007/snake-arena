@@ -598,7 +598,7 @@ export class Simulation implements AISensor {
           const growth = f.growth * mult;
           s.stats.foodEaten++;
           s.stats.growthCollected += growth;
-          // Suhana's 4x score boost adds the extra 3x while it lasts.
+          // Suhana's 3x score boost adds the extra 2x while it lasts.
           if (s.scoreBoostTimer > 0) {
             s.stats.bonusScore += growth * cfg.scoring.scorePerGrowth * (cfg.snake.kotaBallScoreMultiplier - 1);
           }
