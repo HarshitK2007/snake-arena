@@ -221,7 +221,6 @@ export class App implements SceneHost {
   private applySettings(): void {
     const s = this.save.get().settings;
     this.audio.setEnabled(s.soundOn);
-    this.audio.setSuhanaWalk(s.suhanaWalkOn);
     this.audio.setWalkVolume(this.config.snake.suhanaWalkVolume);
     this.input.sensitivity = s.sensitivity;
     this.ui.applySettings(s);
