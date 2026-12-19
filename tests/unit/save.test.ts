@@ -187,6 +187,38 @@ describe('SaveManager', () => {
     expect(reloaded.get().selectedSkin).toBe('suhana');
   });
 
+  it('resetProgress clears records and unlocked snakes but keeps settings and menu choices', () => {
+    const mem = new MemoryStorage();
+    const mgr = new SaveManager(mem);
+    mgr.updateSettings({ soundOn: false, vibrationOn: false, leftHanded: true });
+    mgr.setDifficulty('hard');
+    mgr.setEnemyCount(18);
+    mgr.recordMatch({ score: 99999, maxLength: 500, survivalTime: 300, kills: 12, difficulty: 'hard' });
+    expect(mgr.unlockSpecialSkin('modi', 'godmodi')).toBe(true);
+    expect(mgr.get().unlockedSkins).toEqual(expect.arrayContaining(['modi', 'ember', 'violet']));
+
+    mgr.resetProgress();
+    const d = mgr.get();
+    expect(d.bestScore).toBe(0);
+    expect(d.longestSnake).toBe(0);
+    expect(d.longestTime).toBe(0);
+    expect(d.totalMatches).toBe(0);
+    expect(d.totalKills).toBe(0);
+    expect(d.unlockedSkins).toEqual(['lime', 'azure', 'amber']);
+    expect(d.selectedSkin).toBe('lime');
+    // Settings and menu choices stay.
+    expect(d.settings.soundOn).toBe(false);
+    expect(d.settings.vibrationOn).toBe(false);
+    expect(d.settings.leftHanded).toBe(true);
+    expect(d.difficulty).toBe('hard');
+    expect(d.enemyCount).toBe(18);
+    // Saved on disk, so a reload stays reset.
+    const reloaded = new SaveManager(mem);
+    expect(reloaded.get().bestScore).toBe(0);
+    expect(reloaded.get().unlockedSkins).toEqual(['lime', 'azure', 'amber']);
+    expect(reloaded.get().settings.leftHanded).toBe(true);
+  });
+
   it('falls back to memory when storage is unavailable or throws', () => {
     const throwing: StorageLike = {
       getItem() {

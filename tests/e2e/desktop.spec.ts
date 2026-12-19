@@ -301,6 +301,81 @@ test.describe('Desktop', () => {
     err.expectNoErrors();
   });
 
+  test('reset progress clears records and unlocked snakes after a confirm step', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    await page.evaluate(() => {
+      localStorage.setItem(
+        'snake-arena-save',
+        JSON.stringify({
+          version: 1,
+          bestScore: 9000,
+          longestSnake: 300,
+          longestTime: 200,
+          totalMatches: 5,
+          totalKills: 9,
+          difficulty: 'hard',
+          enemyCount: 18,
+          settings: { soundOn: false, vibrationOn: true, sensitivity: 1, leftHanded: false, visualQuality: 'high', showMinimap: true },
+          selectedSkin: 'modi',
+          unlockedSkins: ['lime', 'azure', 'amber', 'coral', 'violet', 'ember', 'suhana', 'garima', 'jiya', 'modi'],
+        }),
+      );
+    });
+    await page.reload();
+    await waitForCanvas(page);
+    await expect(page.locator('#menu-best')).toHaveText('9000');
+    await expect(page.locator('.skin-btn[data-skin="modi"]')).toHaveCount(1);
+
+    await page.locator('#btn-settings').click();
+    await expect(page.locator('#screen-settings')).toBeVisible();
+    // The first tap asks for confirmation. Cancel keeps everything.
+    await expect(page.locator('#reset-confirm')).toBeHidden();
+    await page.locator('#btn-reset-progress').click();
+    await expect(page.locator('#reset-confirm')).toBeVisible();
+    await expect(page.locator('#reset-confirm')).toContainText('best score');
+    await page.screenshot({ path: 'test-results/shots/desktop-reset-confirm.png' });
+    await page.locator('#btn-reset-cancel').click();
+    await expect(page.locator('#reset-confirm')).toBeHidden();
+    let saved = await page.evaluate(() => JSON.parse(localStorage.getItem('snake-arena-save') || '{}'));
+    expect(saved.bestScore).toBe(9000);
+    expect(saved.unlockedSkins).toContain('modi');
+
+    // Confirm resets records, unlocked snakes and the selected snake.
+    await page.locator('#btn-reset-progress').click();
+    await page.locator('#btn-reset-confirm').click();
+    await expect(page.locator('#reset-confirm')).toBeHidden();
+    await expect(page.locator('#toast')).toContainText('Progress reset.');
+    saved = await page.evaluate(() => JSON.parse(localStorage.getItem('snake-arena-save') || '{}'));
+    expect(saved.bestScore).toBe(0);
+    expect(saved.longestSnake).toBe(0);
+    expect(saved.longestTime).toBe(0);
+    expect(saved.totalMatches).toBe(0);
+    expect(saved.totalKills).toBe(0);
+    expect(saved.unlockedSkins).toEqual(['lime', 'azure', 'amber']);
+    expect(saved.selectedSkin).toBe('lime');
+    // Settings and menu choices stay.
+    expect(saved.settings.soundOn).toBe(false);
+    expect(saved.difficulty).toBe('hard');
+    expect(saved.enemyCount).toBe(18);
+
+    await page.locator('#btn-settings-back').click();
+    await expect(page.locator('#screen-menu')).toBeVisible();
+    await expect(page.locator('#menu-best')).toHaveText('0');
+    await expect(page.locator('.skin-btn[data-skin="suhana"]')).toHaveCount(0);
+    await expect(page.locator('.skin-btn[data-skin="modi"]')).toHaveCount(0);
+    await expect(page.locator('.skin-btn[data-skin="violet"]')).toHaveClass(/locked/);
+    await expect(page.locator('.skin-btn[data-skin="secret"]')).toHaveCount(1);
+    await expect(page.locator('#enemy-count')).toHaveText('18');
+    // The reset is saved across a reload.
+    await page.reload();
+    await waitForCanvas(page);
+    await expect(page.locator('#menu-best')).toHaveText('0');
+    await expect(page.locator('.skin-btn[data-skin="secret"]')).toHaveCount(1);
+    err.expectNoErrors();
+  });
+
   test('desktop keyboard input does not scroll the page', async ({ page }) => {
     const err = trackErrors(page);
     await page.goto('/');

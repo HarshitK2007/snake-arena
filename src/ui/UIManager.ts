@@ -21,6 +21,8 @@ export interface UIActions {
   onSelectSkin: (id: string) => void;
   /** Try to unlock a hidden special skin with the entered code. Returns the unlocked palette id, or null. */
   onUnlockSpecialSkin: (code: string) => string | null;
+  /** Clear records and unlocked snakes (settings stay). */
+  onResetProgress: () => void;
   onUiSound: () => void;
 }
 
@@ -110,6 +112,10 @@ export class UIManager {
   private readonly setLeftHanded = $<HTMLInputElement>('set-lefthanded');
   private readonly setSensitivity = $<HTMLInputElement>('set-sensitivity');
   private readonly setSensValue = $('set-sens-value');
+  private readonly resetConfirm = $<HTMLDivElement>('reset-confirm');
+  private readonly btnResetProgress = $<HTMLButtonElement>('btn-reset-progress');
+  private readonly btnResetConfirm = $<HTMLButtonElement>('btn-reset-confirm');
+  private readonly btnResetCancel = $<HTMLButtonElement>('btn-reset-cancel');
   private readonly qualityBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.seg-btn'));
   private readonly diffBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.diff-btn'));
   private readonly leaderList = $<HTMLOListElement>('leaderboard');
@@ -162,6 +168,13 @@ export class UIManager {
     click($('btn-go-menu'), () => this.actions.onReturnToMenu());
     click($('btn-settings'), () => this.actions.onOpenSettings());
     click($('btn-settings-back'), () => this.actions.onCloseSettings());
+    click(this.btnResetProgress, () => this.resetConfirm.classList.remove('hidden'));
+    click(this.btnResetCancel, () => this.resetConfirm.classList.add('hidden'));
+    click(this.btnResetConfirm, () => {
+      this.actions.onResetProgress();
+      this.resetConfirm.classList.add('hidden');
+      this.showToast('Progress reset.');
+    });
 
     for (const btn of this.diffBtns) {
       click(btn, () => {
@@ -279,6 +292,7 @@ export class UIManager {
 
   showSettings(from: ScreenName, settings: Settings): void {
     this.settingsReturn = from;
+    this.resetConfirm.classList.add('hidden');
     this.showScreen('settings');
     this.refreshSettingsView(settings);
   }

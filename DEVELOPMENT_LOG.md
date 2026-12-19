@@ -151,6 +151,14 @@ Date: 2026-12-18. Environment: Windows, Bun 1.4.2, no system Node/npm. Playwrigh
 - Tests: new `tests/unit/god.test.ts` (palette and code, faster speed, wall survival, head-on win, body cut kill with credit, 2× food growth vs normal snake); `tests/unit/save.test.ts` checks `modi` stays locked for high scores and opens only with `godmodi` (not `modi`); desktop Playwright unlock test extended (dialog has no hint about `modi` or `godmodi`, all four face snakes unlock with their codes, `  GODMODI ` unlocks Modi with his face and name, leaderboard row reads "Modi").
 - Results: `tsc` clean; Vitest **111/111** pass; Playwright **35/35** pass (desktop 16, portrait 10, landscape 9); build includes `faces/modi.png` in `dist/sw.js` (13 precached entries). Not tried on a real phone.
 
+## Phase 21 — Reset progress
+
+- Request: add an option to reset progress: clear all unlocked snakes and set the best score to 0.
+- `SaveManager.resetProgress()`: builds fresh default data (best score, longest snake, longest time, total matches, total kills = 0; unlocked snakes back to Lime, Azure, Amber; selected skin = Lime) but keeps settings, difficulty and enemy count, then saves.
+- Settings screen: new red `Reset progress` button (`#btn-reset-progress`). A first tap opens a confirm box (`#reset-confirm`) with a warning and Cancel / Reset buttons; Cancel closes it and changes nothing. Reset calls `App.onResetProgress` (saves, applies settings, refreshes the menu view, plays a sound), closes the box and shows a "Progress reset." toast. The confirm box closes when Settings opens.
+- Tests: unit test for `resetProgress` (records, unlocks and selection cleared; settings, difficulty and enemy count kept; saved to storage); desktop Playwright test (seeded save with score 9000 and all skins, Cancel keeps it, confirm clears it with the toast, menu shows best 0, secret snakes hidden again behind the one `?` button, Violet locked again, Lime selected, enemy count and settings kept, reset stays after reload).
+- Results: `tsc` clean; Vitest **112/112** pass; Playwright **36/36** pass (desktop 17, portrait 10, landscape 9). Screenshot of the confirm box inspected. Not tried on a real phone.
+
 ## Blockers / not verified
 
 - Real Android / iOS device testing.

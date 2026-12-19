@@ -287,6 +287,19 @@ export class SaveManager {
     return { newBestScore, newLongestSnake, newLongestTime, unlockedSkins, data: d };
   }
 
+  /**
+   * Clear progress: records, stats, unlocked snakes and the selected snake.
+   * Settings, difficulty and enemy count stay the same.
+   */
+  resetProgress(): void {
+    const { settings, difficulty, enemyCount } = this.data;
+    this.data = defaultSaveData();
+    this.data.settings = settings;
+    this.data.difficulty = difficulty;
+    this.data.enemyCount = enemyCount;
+    this.save();
+  }
+
   /** Wipe saved data (used by tests). */
   reset(): void {
     this.data = defaultSaveData();

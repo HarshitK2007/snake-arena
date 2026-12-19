@@ -782,6 +782,45 @@ body.left-handed .boost-label {
   color: var(--muted);
 }
 
+.btn.danger {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+.reset-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reset-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: rgba(127, 29, 29, 0.28);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+}
+
+.reset-warning {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #fecaca;
+  text-align: center;
+}
+
+.reset-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.reset-actions .btn {
+  flex: 1 1 0;
+}
+
 .btn.big {
   padding: 16px;
   font-size: 18px;

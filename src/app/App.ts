@@ -167,6 +167,12 @@ export class App implements SceneHost {
         }
         return null;
       },
+      onResetProgress: () => {
+        this.save.resetProgress();
+        this.applySettings();
+        this.ui.refreshSaveView(this.save.get());
+        this.audio.play('unlock');
+      },
       onUiSound: () => {
         this.audio.unlock();
         this.audio.play('click');
