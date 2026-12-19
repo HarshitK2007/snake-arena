@@ -319,7 +319,7 @@ test.describe('Desktop', () => {
           enemyCount: 18,
           settings: { soundOn: false, vibrationOn: true, sensitivity: 1, leftHanded: false, visualQuality: 'high', showMinimap: true },
           selectedSkin: 'modi',
-          unlockedSkins: ['lime', 'azure', 'amber', 'coral', 'violet', 'ember', 'suhana', 'garima', 'jiya', 'modi'],
+          unlockedSkins: ['lime', 'azure', 'amber', 'coral', 'violet', 'ember', 'suhana', 'garima', 'jiya', 'modi', 'dhruv', 'harshit'],
         }),
       );
     });
@@ -582,7 +582,7 @@ test.describe('Desktop', () => {
     await expect(page.locator('#unlock-mystery')).toBeVisible();
     await expect(page.locator('#unlock-face')).toBeHidden();
     const modalText = (await page.locator('#unlock-card').innerText()).toLowerCase();
-    for (const name of ['suhana', 'garima', 'jiya', 'modi', 'godmodi']) expect(modalText).not.toContain(name);
+    for (const name of ['suhana', 'garima', 'jiya', 'modi', 'godmodi', 'dhruv', 'harshit']) expect(modalText).not.toContain(name);
     await page.screenshot({ path: 'test-results/shots/desktop-unlock-code-dialog.png' });
 
     // Wrong code: error message, no unlock, still hidden.
@@ -614,7 +614,7 @@ test.describe('Desktop', () => {
     expect(saved.selectedSkin).toBe('suhana');
 
     // The same code box unlocks the other snakes with their codes.
-    for (const [id, code] of [['garima', 'garima'], ['jiya', 'Jiya'], ['modi', '  GODMODI ']] as const) {
+    for (const [id, code] of [['garima', 'garima'], ['jiya', 'Jiya'], ['modi', '  GODMODI '], ['dhruv', ' DHRUV '], ['harshit', 'Harshit']] as const) {
       await page.locator('.skin-btn[data-skin="secret"]').click();
       await expect(page.locator('#unlock-title')).toHaveText('Secret snake');
       await expect(page.locator('#unlock-face')).toBeHidden();
@@ -626,10 +626,12 @@ test.describe('Desktop', () => {
       await expect(page.locator('#unlock-modal')).toBeHidden({ timeout: 5000 });
       await expect(page.locator(`.skin-btn[data-skin="${id}"]`)).not.toHaveClass(/locked/);
     }
-    // All four face snakes are now visible; no hidden snake button remains.
+    // All six face snakes are now visible; no hidden snake button remains.
     await expect(page.locator('.skin-btn[data-skin="modi"] img')).toHaveAttribute('src', /modi/);
+    await expect(page.locator('.skin-btn[data-skin="dhruv"] img')).toHaveAttribute('src', /dhruv/);
+    await expect(page.locator('.skin-btn[data-skin="harshit"] img')).toHaveAttribute('src', /harshit/);
     await expect(page.locator('.skin-btn[data-skin="secret"]')).toHaveCount(0);
-    await expect(page.locator('.skin-btn.special')).toHaveCount(4);
+    await expect(page.locator('.skin-btn.special')).toHaveCount(6);
     await page.locator('.skin-btn[data-skin="suhana"]').click();
     await expect(page.locator('.skin-btn[data-skin="suhana"]')).toHaveClass(/selected/);
     await page.screenshot({ path: 'test-results/shots/desktop-menu-special-skins.png' });
@@ -663,6 +665,44 @@ test.describe('Desktop', () => {
       for (let id = 1; id <= 8; id++) api.killSnake(id);
     });
     await expect(page.locator('#leaderboard li.you .lb-name')).toHaveText('Modi', { timeout: 1500 });
+
+    // Start the other special snakes and take a screenshot of each look.
+    for (const [id, shot, wait] of [
+      ['jiya', 'jiya-food-shot', 1000],
+      ['garima', 'garima-rainbow', 650],
+      ['dhruv', 'dhruv-skeleton', 650],
+      ['harshit', 'harshit-fat', 650],
+    ] as const) {
+      await page.evaluate(() => {
+        (window as unknown as { __snakeArena: { toMenu(): void } }).__snakeArena.toMenu();
+      });
+      await expect(page.locator('#screen-menu')).toBeVisible();
+      await page.locator(`.skin-btn[data-skin="${id}"]`).click();
+      await startGame(page);
+      expect((await getState(page)).skin).toBe(id);
+      if (id === 'jiya') {
+        // Catch Jiya's food shot while it is in flight.
+        await page.waitForFunction(
+          () => (window as unknown as { __snakeArena: { sim: { foodShots: unknown[] } } }).__snakeArena.sim.foodShots.length > 0,
+          undefined,
+          { timeout: 4000 },
+        );
+        await page.waitForTimeout(220); // let the shot travel ahead of the head
+      } else if (id === 'garima') {
+        // Put a bot next to Garima so the rainbow enemy body is clearly visible.
+        await page.evaluate(() => {
+          const api = (window as unknown as {
+            __snakeArena: { sim: { config: unknown; player: { x: number; y: number }; slots: { snake: { spawn(x: number, y: number, a: number, len: number, cfg: unknown): void } }[] } };
+          }).__snakeArena;
+          const p = api.sim.player;
+          api.sim.slots[0]?.snake.spawn(p.x + 165, p.y + 30, Math.PI, 90, api.sim.config);
+        });
+        await page.waitForTimeout(160);
+      } else {
+        await page.waitForTimeout(wait);
+      }
+      await page.screenshot({ path: `test-results/shots/desktop-${shot}.png` });
+    }
     err.expectNoErrors();
   });
 });

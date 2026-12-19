@@ -73,6 +73,20 @@ interface PendingDeath {
   killer: Snake | null;
 }
 
+/** Food launched ahead by Jiya. It passes through snakes (no damage) and lands as normal food. */
+export interface FoodShot {
+  x: number;
+  y: number;
+  px: number;
+  py: number;
+  vx: number;
+  vy: number;
+  remaining: number;
+  growth: number;
+  radius: number;
+  color: number;
+}
+
 const BODY_CELL_SIZE = 64;
 const BODY_CIRCLE_SPACING = 10;
 const TAIL_RADIUS_MAX = 16;
@@ -86,6 +100,9 @@ export class Simulation implements AISensor {
   readonly snakes: Snake[] = [];
   readonly player: Snake;
   slots: BotSlot[] = [];
+  /** Food shots in flight (Jiya). */
+  foodShots: FoodShot[] = [];
+  private foodShotTimers = new Map<number, number>();
 
   state: SimState = 'idle';
   difficulty: DifficultyId = 'normal';
@@ -154,6 +171,8 @@ export class Simulation implements AISensor {
     // Reset food, pickups, grids and snakes.
     this.food.clear();
     this.powerups.clear();
+    this.foodShots.length = 0;
+    this.foodShotTimers.clear();
     this.bodyHash.clear();
     this.circlePoolIdx = 0;
 
@@ -227,6 +246,8 @@ export class Simulation implements AISensor {
     this.bodyHash.clear();
     this.food.clear();
     this.powerups.clear();
+    this.foodShots.length = 0;
+    this.foodShotTimers.clear();
     this.events.length = 0;
   }
 
@@ -307,9 +328,61 @@ export class Simulation implements AISensor {
     // 5. Bot respawn timers.
     this.updateRespawns(dt);
 
-    // 6. Maintain food population and ability pickups.
+    // 6. Jiya's food shots travel ahead, pass through snakes and land as food.
+    this.updateFoodShots(dt);
+
+    // 7. Maintain food population and ability pickups.
     this.food.refill(dt, (x, y, r) => this.isSpawnFreeOfBodies(x, y, r));
     this.powerups.update(dt, (x, y, r) => this.isSpawnFreeOfBodies(x, y, r));
+  }
+
+  /** Fire a food shot ahead of every living snake with the foodShot trait. */
+  private updateFoodShots(dt: number): void {
+    const cfg = this.config;
+    for (const s of this.snakes) {
+      if (!s.alive || !s.palette.foodShot) continue;
+      let timer = this.foodShotTimers.get(s.id);
+      if (timer === undefined) timer = 0.7;
+      timer -= dt;
+      if (timer <= 0) {
+        timer = cfg.snake.foodShotInterval;
+        const cos = Math.cos(s.angle);
+        const sin = Math.sin(s.angle);
+        const offset = s.collisionRadius + 14;
+        const speed = cfg.snake.foodShotSpeed;
+        this.foodShots.push({
+          x: s.x + cos * offset,
+          y: s.y + sin * offset,
+          px: s.x + cos * offset,
+          py: s.y + sin * offset,
+          vx: cos * speed,
+          vy: sin * speed,
+          remaining: cfg.snake.foodShotRange,
+          growth: cfg.food.normalGrowth,
+          radius: cfg.food.radiusDrop + 0.5,
+          color: s.palette.gradient ? s.palette.gradient[0] : s.palette.head,
+        });
+      }
+      this.foodShotTimers.set(s.id, timer);
+    }
+
+    const W = this.arena.width;
+    const H = this.arena.height;
+    for (let i = this.foodShots.length - 1; i >= 0; i--) {
+      const shot = this.foodShots[i];
+      const stepLen = Math.hypot(shot.vx, shot.vy) * dt;
+      shot.px = shot.x;
+      shot.py = shot.y;
+      shot.x += shot.vx * dt;
+      shot.y += shot.vy * dt;
+      shot.remaining -= stepLen;
+      const out = shot.x < 0 || shot.y < 0 || shot.x > W || shot.y > H;
+      if (shot.remaining <= 0 || out) {
+        // Land as normal food. It does no damage to anything on the way.
+        this.food.spawn('normal', shot.x, shot.y, shot.growth);
+        this.foodShots.splice(i, 1);
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -363,8 +436,14 @@ export class Simulation implements AISensor {
         const sum = s.collisionRadius + f.radius + cfg.food.pickupPadding;
         if (distanceSq(s.x, s.y, f.x, f.y) <= sum * sum) {
           this.food.remove(f);
-          // Double food ability and the god snake double the growth of every food item.
-          const mult = s.isGod || s.hasDoubleFood ? cfg.abilities.doubleFoodMultiplier : 1;
+          // Dhruv's food only works some of the time. Failed food gives nothing.
+          const chance = s.palette.foodChance;
+          if (chance !== undefined && this.rng.next() >= chance) continue;
+          // Double food ability, the god snake and Harshit (2x) double the growth.
+          const baseMult = Math.max(s.palette.foodMultiplier ?? 1, s.isGod ? cfg.abilities.doubleFoodMultiplier : 1);
+          const mult = s.hasDoubleFood
+            ? Math.max(baseMult, cfg.abilities.doubleFoodMultiplier)
+            : baseMult;
           const growth = f.growth * mult;
           s.stats.foodEaten++;
           s.stats.growthCollected += growth;

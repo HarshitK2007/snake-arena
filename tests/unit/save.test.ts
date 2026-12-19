@@ -157,6 +157,8 @@ describe('SaveManager', () => {
     expect(mgr.get().unlockedSkins).not.toContain('garima');
     expect(mgr.get().unlockedSkins).not.toContain('jiya');
     expect(mgr.get().unlockedSkins).not.toContain('modi');
+    expect(mgr.get().unlockedSkins).not.toContain('dhruv');
+    expect(mgr.get().unlockedSkins).not.toContain('harshit');
     // A high score unlocks score skins, never the face skins.
     const big = mgr.recordMatch({ score: 99999, maxLength: 600, survivalTime: 300, kills: 10, difficulty: 'hard' });
     expect(big.unlockedSkins).not.toContain('suhana');
@@ -180,10 +182,16 @@ describe('SaveManager', () => {
     expect(mgr.get().unlockedSkins).not.toContain('modi');
     expect(mgr.unlockSpecialSkin('modi', '  GODMODI ')).toBe(true);
     expect(mgr.get().selectedSkin).toBe('modi');
+    // Dhruv and Harshit also unlock only with their own names.
+    expect(mgr.unlockSpecialSkin('dhruv', 'harshit')).toBe(false);
+    expect(mgr.unlockSpecialSkin('harshit', 'dhruv')).toBe(false);
+    expect(mgr.unlockSpecialSkin('dhruv', ' DHRUV ')).toBe(true);
+    expect(mgr.unlockSpecialSkin('harshit', 'Harshit')).toBe(true);
+    expect(mgr.get().selectedSkin).toBe('harshit');
     // Saved state keeps the unlocked skins and selection.
     mgr.selectSkin('suhana');
     const reloaded = new SaveManager(mem);
-    expect(reloaded.get().unlockedSkins).toEqual(expect.arrayContaining(['suhana', 'garima', 'jiya', 'modi']));
+    expect(reloaded.get().unlockedSkins).toEqual(expect.arrayContaining(['suhana', 'garima', 'jiya', 'modi', 'dhruv', 'harshit']));
     expect(reloaded.get().selectedSkin).toBe('suhana');
   });
 

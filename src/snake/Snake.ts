@@ -99,10 +99,11 @@ export class Snake {
     this.length = startLength;
   }
 
-  /** Visual body radius, grows slowly with length up to a cap. */
+  /** Visual body radius, grows slowly with length up to a cap. Fat snakes are wider. */
   get radius(): number {
-    const { baseRadius, maxRadius, radiusPerLength, startLength } = this._cfg;
-    return baseRadius + clamp((this.length - startLength) * radiusPerLength, 0, maxRadius - baseRadius);
+    const { baseRadius, maxRadius, radiusPerLength, startLength, fatRadiusMultiplier } = this._cfg;
+    const base = baseRadius + clamp((this.length - startLength) * radiusPerLength, 0, maxRadius - baseRadius);
+    return base * (this.palette.fat ? fatRadiusMultiplier : 1);
   }
 
   /** Radius used for collision checks (slightly smaller than the visual body). */
@@ -136,11 +137,12 @@ export class Snake {
     return this.palette.god === true;
   }
 
-  /** Apply the god speed and the speed ability to a base speed. */
+  /** Apply the god/skin speed factor and the speed ability to a base speed. */
   private applySpeed(base: number, config: GameConfig): number {
     const god = this.isGod ? config.snake.godSpeedMultiplier : 1;
+    const skin = this.palette.speedFactor ?? 1;
     const fast = this.speedTimer > 0 ? config.abilities.speedMultiplier : 1;
-    return base * god * fast;
+    return base * god * skin * fast;
   }
 
   /** Speed for the current boost state, including the speed ability. */

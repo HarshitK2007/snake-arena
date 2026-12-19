@@ -84,6 +84,25 @@ function gradientAt(stops: number[], t: number): number {
   return lerpColor(stops[i], stops[i + 1], f - i);
 }
 
+/** HSL (h in degrees, s and l in 0..1) to a 0xRRGGBB colour number. */
+function hslToColor(h: number, s: number, l: number): number {
+  const hue = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const hp = hue / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hp < 1) { r = c; g = x; }
+  else if (hp < 2) { r = x; g = c; }
+  else if (hp < 3) { g = c; b = x; }
+  else if (hp < 4) { g = x; b = c; }
+  else if (hp < 5) { r = x; b = c; }
+  else { r = c; b = x; }
+  const m = l - c / 2;
+  return (Math.round((r + m) * 255) << 16) | (Math.round((g + m) * 255) << 8) | Math.round((b + m) * 255);
+}
+
 /**
  * Phaser scene: fixed-timestep simulation driver + world renderer + camera.
  * The simulation runs at 60 Hz regardless of the render frame rate; the
@@ -439,7 +458,7 @@ export class ArenaScene extends Phaser.Scene {
     const quality = this.host.getQuality();
     this.drawFood(timeMs, vx0, vy0, vx1, vy1, quality);
     this.drawPowerups(timeMs, vx0, vy0, vx1, vy1, quality);
-    this.drawSnakes(vx0, vy0, vx1, vy1, quality);
+    this.drawSnakes(timeMs, vx0, vy0, vx1, vy1, quality);
     this.drawFx(dt);
   }
 
@@ -507,9 +526,20 @@ export class ArenaScene extends Phaser.Scene {
       g.fillStyle(f.color, 1);
       g.fillCircle(f.x, f.y, radius);
     }
+    // Jiya's food shots in flight: a bright pellet with a short trail.
+    const shots = this.host.sim.foodShots;
+    for (let i = 0; i < shots.length; i++) {
+      const shot = shots[i];
+      g.lineStyle(3, shot.color, 0.4);
+      g.lineBetween(shot.px, shot.py, shot.x, shot.y);
+      g.fillStyle(shot.color, 0.3);
+      g.fillCircle(shot.x, shot.y, shot.radius * 1.9);
+      g.fillStyle(0xfde047, 1);
+      g.fillCircle(shot.x, shot.y, shot.radius);
+    }
   }
 
-  private drawSnakes(vx0: number, vy0: number, vx1: number, vy1: number, quality: VisualQuality): void {
+  private drawSnakes(timeMs: number, vx0: number, vy0: number, vx1: number, vy1: number, quality: VisualQuality): void {
     const g = this.snakeGfx;
     g.clear();
     this.shownFaces.clear();
@@ -543,36 +573,80 @@ export class ArenaScene extends Phaser.Scene {
       const pal = s.palette;
       // Invincible snakes turn into a see-through ghost.
       const ghost = s.isInvincible;
+      // Garima makes every enemy rainbow coloured.
+      const rainbow = sim.player.palette.rainbowEnemies === true && !s.isPlayer;
       // Special face skins use a gradient body from head to tail.
       const grad = pal.gradient && pal.gradient.length >= 2 ? pal.gradient : null;
+      const bodyAlpha = ghost ? 0.45 : 1;
+      // Harshit's slightly thick rear: the tail end gets a little wider.
+      const radiusAt = (d: number): number => {
+        if (!pal.thiccAss || end <= 1) return r;
+        const tailSpan = Math.min(100, end * 0.35);
+        const t = clamp((d - (end - tailSpan)) / tailSpan, 0, 1);
+        const bump = t * t * (3 - 2 * t);
+        return r * (1 + 0.55 * bump);
+      };
+      const distAt = (i: number): number => (i === count - 1 ? end : Math.min(i * spacing, end));
 
       // Player outline: a light rim makes the player easy to pick out.
-      if (s.isPlayer) {
+      if (s.isPlayer && !pal.skeleton) {
         g.fillStyle(0xf8fafc, ghost ? 0.4 : 0.92);
-        for (let i = count - 1; i >= 0; i--) g.fillCircle(bxs[i], bys[i], r + 2.4);
+        for (let i = count - 1; i >= 0; i--) g.fillCircle(bxs[i], bys[i], radiusAt(distAt(i)) + 2.4);
       }
 
       // Body.
-      if (grad) {
+      if (rainbow) {
+        const span = Math.max(1, count - 1);
+        const drift = (timeMs / 1000) * 0.25;
+        for (let i = count - 1; i >= 0; i--) {
+          g.fillStyle(hslToColor(((i / span) * 0.85 + drift) * 360, 0.82, 0.58), bodyAlpha);
+          g.fillCircle(bxs[i], bys[i], radiusAt(distAt(i)));
+        }
+      } else if (pal.skeleton) {
+        // Dhruv's skeleton body: a bone spine with ribs across it.
+        g.lineStyle(Math.max(2.6, r * 0.48), 0xeee7d4, bodyAlpha);
+        for (let i = 0; i < count - 1; i++) g.lineBetween(bxs[i], bys[i], bxs[i + 1], bys[i + 1]);
+        const ribGap = Math.max(2, Math.round(11 / spacing));
+        for (let i = ribGap; i < count - 1; i += ribGap) {
+          const ax = bxs[i + 1] - bxs[i - 1];
+          const ay = bys[i + 1] - bys[i - 1];
+          const len = Math.hypot(ax, ay) || 1;
+          const nx = -ay / len;
+          const ny = ax / len;
+          const half = r * 1.5;
+          const x1 = bxs[i] - nx * half;
+          const y1 = bys[i] - ny * half;
+          const x2 = bxs[i] + nx * half;
+          const y2 = bys[i] + ny * half;
+          g.lineStyle(Math.max(2.4, r * 0.38), 0xf3edde, bodyAlpha);
+          g.lineBetween(x1, y1, x2, y2);
+          g.fillStyle(0xf3edde, bodyAlpha);
+          g.fillCircle(x1, y1, Math.max(2, r * 0.3));
+          g.fillCircle(x2, y2, Math.max(2, r * 0.3));
+        }
+      } else if (grad) {
         const span = Math.max(1, count - 1);
         for (let i = count - 1; i >= 0; i--) {
-          g.fillStyle(gradientAt(grad, i / span), ghost ? 0.45 : 1);
-          g.fillCircle(bxs[i], bys[i], r);
+          g.fillStyle(gradientAt(grad, i / span), bodyAlpha);
+          g.fillCircle(bxs[i], bys[i], radiusAt(distAt(i)));
         }
       } else {
-        g.fillStyle(pal.body, ghost ? 0.45 : 1);
-        for (let i = count - 1; i >= 0; i--) g.fillCircle(bxs[i], bys[i], r);
+        g.fillStyle(pal.body, bodyAlpha);
+        for (let i = count - 1; i >= 0; i--) g.fillCircle(bxs[i], bys[i], radiusAt(distAt(i)));
         // Darker belly stripe for a bit of texture.
         if (quality !== 'low') {
           g.fillStyle(pal.bodyDark, ghost ? 0.25 : 0.55);
-          for (let i = 2; i < count; i += 3) g.fillCircle(bxs[i], bys[i], r * 0.48);
+          for (let i = 2; i < count; i += 3) g.fillCircle(bxs[i], bys[i], radiusAt(distAt(i)) * 0.48);
         }
       }
 
       // Head.
       const hx = s.x;
       const hy = s.y;
-      g.fillStyle(grad ? grad[0] : pal.head, ghost ? 0.6 : 1);
+      const headColor = rainbow
+        ? hslToColor(((timeMs / 1000) * 0.25) * 360, 0.85, 0.62)
+        : grad ? grad[0] : pal.head;
+      g.fillStyle(headColor, ghost ? 0.6 : 1);
       g.fillCircle(hx, hy, r * 1.14);
       if (s.isPlayer) {
         g.lineStyle(2.4, 0xf8fafc, ghost ? 0.45 : 0.95);

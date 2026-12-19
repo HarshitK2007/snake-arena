@@ -20,6 +20,12 @@ export interface SnakeConfig {
   selfCollisionSafeDistance: number;
   softMaxLength: number;
   hardMaxLength: number;
+  /** Body radius multiplier for fat snakes (Garima, Harshit). */
+  fatRadiusMultiplier: number;
+  /** Jiya's food shot: seconds between shots, shot speed and travel distance. */
+  foodShotInterval: number;
+  foodShotSpeed: number;
+  foodShotRange: number;
   /** Length units gained per second while pending growth exists (medium curve). */
   growthPerSecond: number;
   /** Food growth -> length conversion (medium = 1). */
@@ -168,6 +174,10 @@ export const DEFAULT_CONFIG: GameConfig = {
     baseRadius: 8,
     maxRadius: 15,
     radiusPerLength: 0.03,
+    fatRadiusMultiplier: 1.5,
+    foodShotInterval: 1.6,
+    foodShotSpeed: 460,
+    foodShotRange: 280,
     collisionRadiusFactor: 0.86,
     trailSpacing: 4,
     selfCollisionSafeDistance: 34,
@@ -289,6 +299,22 @@ export interface Palette {
   unlockName?: string;
   /** God snake: cannot die, gets 2x food and moves faster than other snakes. */
   god?: boolean;
+  /** Skeleton body look (Dhruv): bones and ribs instead of round body dots. */
+  skeleton?: boolean;
+  /** Speed multiplier on normal and boost speed (Dhruv faster, Garima/Harshit slower). */
+  speedFactor?: number;
+  /** Fat body: wider body radius and collision radius. */
+  fat?: boolean;
+  /** Slightly thicker tail end (Harshit). */
+  thiccAss?: boolean;
+  /** Food only works with this chance (Dhruv: 0.5). Failed food gives nothing. */
+  foodChance?: number;
+  /** Food always works this many times (Harshit: 2x, does not stack with 2x Food). */
+  foodMultiplier?: number;
+  /** Shoots food ahead from the head at intervals (Jiya). Food does no damage. */
+  foodShot?: boolean;
+  /** All enemy snakes turn rainbow coloured (Garima). */
+  rainbowEnemies?: boolean;
 }
 
 /** Snake color options. The first entries are available from the start. */
@@ -307,14 +333,26 @@ export const SNAKE_PALETTES: Palette[] = [
   {
     id: 'garima', name: 'Garima', body: 0xd99a6c, bodyDark: 0x6b422a, head: 0xf3c9a3, accent: 0x4a2c1d, eye: 0xffffff, unlockScore: 0,
     gradient: [0xf3c9a3, 0xd4976a, 0x4a2c1d], face: './faces/garima.png', unlockName: 'garima',
+    fat: true, speedFactor: 0.8, rainbowEnemies: true,
   },
   {
     id: 'jiya', name: 'Jiya', body: 0xc79a6b, bodyDark: 0x3e5c3a, head: 0xe8c39e, accent: 0x2f4a2b, eye: 0xffffff, unlockScore: 0,
     gradient: [0xe8c39e, 0xc79a6b, 0x3e5c3a], face: './faces/jiya.png', unlockName: 'jiya',
+    foodShot: true,
   },
   {
     id: 'modi', name: 'Modi', body: 0xff9a3c, bodyDark: 0x4e9a5a, head: 0xffe0b0, accent: 0x7c3a0c, eye: 0x1c1917, unlockScore: 0,
     gradient: [0xffb04a, 0xffe9c4, 0x4e9a5a], face: './faces/modi.png', unlockName: 'godmodi', god: true,
+  },
+  {
+    id: 'dhruv', name: 'Dhruv', body: 0xe7dfcb, bodyDark: 0x9a8f78, head: 0xf5f0e3, accent: 0x4b4335, eye: 0x1c1917, unlockScore: 0,
+    gradient: [0xf4efe2, 0xd8d0bd, 0x9a8f78], face: './faces/dhruv.png', unlockName: 'dhruv',
+    skeleton: true, speedFactor: 1.15, foodChance: 0.5,
+  },
+  {
+    id: 'harshit', name: 'Harshit', body: 0x5b9bd5, bodyDark: 0x2f6aa3, head: 0x9cc8ef, accent: 0x173a5e, eye: 0xffffff, unlockScore: 0,
+    gradient: [0x9cc8ef, 0x5b9bd5, 0x1f3f66], face: './faces/harshit.png', unlockName: 'harshit',
+    fat: true, thiccAss: true, speedFactor: 0.8, foodMultiplier: 2,
   },
 ];
 
