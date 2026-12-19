@@ -859,10 +859,11 @@ export class Simulation implements AISensor {
     }
 
         // 3. Head vs body (including own body beyond the safe neck distance).
-    const selfSafe = cfg.snake.selfCollisionSafeDistance;
+    const baseSelfSafe = cfg.snake.selfCollisionSafeDistance;
     for (const s of this.snakes) {
       if (!s.alive || this.deadIds.has(s.id)) continue;
             const r = s.collisionRadius;
+      const selfSafe = baseSelfSafe + (s.secretPower ? 24 : 0);
       const raw = this.bodyHash.query(s.x, s.y, r + TAIL_RADIUS_MAX + 4, this.circleQueryRaw);
       for (let i = 0; i < raw.length; i++) {
         const c = raw[i];
