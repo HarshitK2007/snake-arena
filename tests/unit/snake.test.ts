@@ -175,13 +175,13 @@ describe('Growth', () => {
     expect(s.length).toBeCloseTo(50, 1);
   });
 
-  it('never exceeds the hard length cap', () => {
+  it('snake can grow beyond the old hard cap', () => {
     const config = createConfig({ snake: { hardMaxLength: 120, softMaxLength: 90 } });
     const s = makeSnake(config, 100);
     s.addGrowth(500);
     run(s, config, 20);
-    expect(s.length).toBeLessThanOrEqual(120);
-    expect(s.length).toBeCloseTo(120, 3);
+    // Hard cap removed: length should now exceed 120
+    expect(s.length).toBeGreaterThan(120);
   });
 
   it('grows radius slowly with length up to the configured maximum', () => {
