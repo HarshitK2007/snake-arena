@@ -277,7 +277,16 @@ export class AIController {
         const enemyWallDist = Math.min(s.x, s.y, W - s.x, H - s.y);
         const wallBonus = 1 + clamp((230 - enemyWallDist) / 230, 0, 1) * 0.45 * p.aggression;
         const lengthDrive = self.length > 70 ? 1 : 0.4;
-        let utility = p.aggression * d.aggressionMul * prox * vuln * wallBonus * lengthDrive * 3;
+        // Group targeting: prefer prey that is clustered with other snakes, so
+        // bots converge on and hunt the same target as a pack.
+        let groupCount = 0;
+        for (let j = 0; j < this.knownSnakes.length; j++) {
+          const other = this.knownSnakes[j];
+          if (other.id === self.id || other.id === s.id) continue;
+          if (distance(other.x, other.y, s.x, s.y) <= 250) groupCount++;
+        }
+        const groupBonus = 1 + groupCount * 0.05;
+        let utility = p.aggression * d.aggressionMul * prox * vuln * wallBonus * lengthDrive * 3 * groupBonus;
         if (towardMe) utility *= 1 - 0.6 * p.caution;
         if (utility <= 0.05) continue;
         if (huntingNow && this.targetId === s.id) utility *= 1.3; // target hysteresis
