@@ -18,6 +18,8 @@ export class RemoteSimulation implements GameSim {
   readonly config: GameConfig;
   readonly arena: Arena;
   readonly food: FoodManager;
+  gameDuration = 0;
+  gameTimer = 0;
   readonly powerups: PowerupManager;
   readonly snakes: Snake[] = [];
   /** Human ghosts by human id (0..4). */

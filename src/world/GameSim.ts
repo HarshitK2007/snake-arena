@@ -16,6 +16,8 @@ export interface GameSim {
   readonly kotaBalls: KotaBall[];
   state: SimState;
   time: number;
+  gameDuration: number;
+  gameTimer: number;
   difficulty: DifficultyId;
   events: SimEvent[];
   readonly playerScore: number;

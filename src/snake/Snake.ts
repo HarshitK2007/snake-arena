@@ -87,6 +87,8 @@ export class Snake {
   invincibleTimer = 0;
   /** Seconds left before the shield bursts (runs out). */
   shieldTimer = 0;
+  /** Seconds left before this snake respawns after death. */
+  respawnTimer = 0;
   /** Seconds left of Suhana's 4x score boost from a kota ball. */
   scoreBoostTimer = 0;
   /** Seconds left of Suhana's stress animation after she loses length. */
@@ -212,6 +214,7 @@ export class Snake {
     if (this.shield && this.shieldTimer > 0) this.shieldTimer = Math.max(0, this.shieldTimer - dt);
     if (this.scoreBoostTimer > 0) this.scoreBoostTimer = Math.max(0, this.scoreBoostTimer - dt);
     if (this.stressTimer > 0) this.stressTimer = Math.max(0, this.stressTimer - dt);
+    if (!this.alive && this.respawnTimer > 0) this.respawnTimer = Math.max(0, this.respawnTimer - dt);
   }
 
   get canBoost(): boolean {
@@ -277,6 +280,7 @@ export class Snake {
     this.inputBoost = false;
     this.shield = false;
     this.shieldTimer = 0;
+    this.respawnTimer = 5; // 5 second respawn delay
     this.speedTimer = 0;
     this.doubleFoodTimer = 0;
     this.invincibleTimer = 0;

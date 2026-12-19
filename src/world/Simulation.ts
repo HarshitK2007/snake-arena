@@ -63,6 +63,8 @@ export interface MatchOptions {
   humans?: HumanSpec[];
   /** Square arena side length (multiplayer room). When omitted the arena keeps its size. */
   arenaSize?: number;
+  /** Game duration in seconds. */
+  duration?: number;
 }
 
 export interface BotSlot {
@@ -151,6 +153,8 @@ export class Simulation implements AISensor {
   time = 0;
   stepCount = 0;
   events: SimEvent[] = [];
+  gameDuration = 0;
+  gameTimer = 0;
 
   private snakeMap = new Map<number, Snake>();
   private slotById = new Map<number, BotSlot>();
@@ -216,6 +220,9 @@ export class Simulation implements AISensor {
     this.stepCount = 0;
     this.events.length = 0;
     this.state = 'running';
+    this.gameDuration = options.duration ?? 0;
+    this.gameTimer = 0;
+    this.humanCount = 0;
 
     // Reset food, pickups, grids and snakes.
     this.food.clear();
@@ -381,8 +388,52 @@ export class Simulation implements AISensor {
     const cfg = this.config;
     this.time += dt;
     this.stepCount++;
+    // Game timer for time-based matches.
+          if (this.gameDuration > 0) {
+        this.gameTimer += dt;
+        if (this.gameTimer >= this.gameDuration) {
+          this.state = 'over';
+          this.emit({
+            type: 'gameover',
+            result: {
+              score: 0,
+              maxLength: 0,
+              survivalTime: this.gameTimer,
+              kills: 0,
+              foodEaten: 0,
+              difficulty: this.difficulty,
+            },
+          });
+        }
+      }
 
     // 1. Think + move every living snake.
+    // Respawn dead humans after 5 seconds with 0 score.
+    for (const s of this.snakes) {
+      if (s.alive) continue;
+      if (s.isPlayer && s.respawnTimer <= 0) {
+        const spawn = this.findSpawnPoint({
+          minDistFromPlayer: 0,
+          minDistFromSnake: 200,
+          wallMargin: 320,
+          clearance: 120,
+        }) ?? { x: this.arena.width / 2, y: this.arena.height / 2 };
+        const angle = Math.atan2(this.arena.height / 2 - spawn.y, this.arena.width / 2 - spawn.x) + this.rng.signed() * 0.8;
+        s.spawn(spawn.x, spawn.y, angle, cfg.snake.startLength, cfg);
+        s.stats.kills = 0;
+        s.stats.foodEaten = 0;
+        s.stats.growthCollected = 0;
+        s.stats.bonusScore = 0;
+        s.stats.boostsStarted = 0;
+        s.stats.boostTime = 0;
+        s.stats.timeAlive = 0;
+        s.stats.distance = 0;
+        s.stats.maxLength = cfg.snake.startLength;
+        s.pendingGrowth = 0;
+        s.respawnTimer = 0;
+        this.emit({ type: 'spawn', snakeId: s.id, isPlayer: true, x: s.x, y: s.y });
+      }
+    }
     for (const s of this.snakes) {
       if (!s.alive) continue;
       let wantBoost = s.inputBoost;
@@ -898,12 +949,17 @@ export class Simulation implements AISensor {
     });
 
     if (snake.isPlayer) {
-      // Single player: the match ends at once. In a room the round continues
-      // while another human (not an undying god snake) is still alive.
-      const otherHumanAlive = this.humans.some((h) => h !== snake && h.alive && !h.isGod);
-      if (this.humanCount <= 1 || !otherHumanAlive) {
-        this.state = 'over';
-        this.emit({ type: 'gameover', result: this.getPlayerResult() });
+      // In a time-based game, the player respawns after 5 seconds.
+      if (this.gameDuration > 0) {
+        // Don't end the game; respawn will happen automatically.
+      } else {
+        // Single player: the match ends at once. In a room the round continues
+        // while another human (not an undying god snake) is still alive.
+        const otherHumanAlive = this.humans.some((h) => h !== snake && h.alive && !h.isGod);
+        if (this.humanCount <= 1 || !otherHumanAlive) {
+          this.state = 'over';
+          this.emit({ type: 'gameover', result: this.getPlayerResult() });
+        }
       }
     } else {
       const slot = this.slotById.get(snake.id);
