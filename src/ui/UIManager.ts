@@ -1,9 +1,20 @@
 import type { AbilityKind, DifficultyId, Palette } from '../config';
-import { ABILITY_LABELS, ABILITY_ORDER, ENEMY_COUNT_MAX, ENEMY_COUNT_MIN, SNAKE_PALETTES } from '../config';
+import {
+  ABILITY_LABELS,
+  ABILITY_ORDER,
+  arenaSizeForSnakes,
+  ENEMY_COUNT_MAX,
+  ENEMY_COUNT_MIN,
+  ROOM_MAX_BOTS,
+  ROOM_MAX_PLAYERS,
+  ROOM_MIN_PLAYERS,
+  SNAKE_PALETTES,
+} from '../config';
 import type { MatchResult } from '../world/Simulation';
 import type { MatchRecordOutcome, SaveData, Settings, VisualQuality } from '../storage/SaveManager';
+import { findPaletteById, isValidRoomCode, normalizeRoomCode, sanitizePlayerName, type LobbyState } from '../net/protocol';
 
-export type ScreenName = 'menu' | 'pause' | 'gameover' | 'settings';
+export type ScreenName = 'menu' | 'pause' | 'gameover' | 'settings' | 'lobby';
 
 export interface UIActions {
   onPlay: () => void;
@@ -24,6 +35,19 @@ export interface UIActions {
   /** Clear records and unlocked snakes (settings stay). */
   onResetProgress: () => void;
   onUiSound: () => void;
+  /** Room dialog submitted (name and code were checked by the UI). */
+  onSubmitRoom: (mode: 'create' | 'join', name: string, code: string) => void;
+  onLobbyLeave: () => void;
+  onLobbyStart: () => void;
+  onLobbyBots: (delta: number) => void;
+}
+
+export interface GameOverOptions {
+  title?: string;
+  reason?: string;
+  primaryLabel?: string;
+  /** null hides the secondary button. */
+  secondaryLabel?: string | null;
 }
 
 const hex = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
@@ -36,7 +60,7 @@ const DIFFICULTY_HINTS: Record<DifficultyId, string> = {
 
 export interface HudAbility {
   kind: AbilityKind;
-  /** Seconds left, or null for a shield (lasts until it breaks). */
+  /** Seconds left until the ability runs out. */
   time: number | null;
 }
 
@@ -59,6 +83,8 @@ export interface HudState {
   boostFraction: number;
   boosting: boolean;
   abilities: HudAbility[];
+  /** Seconds left of Suhana's 4x score boost (0 = hidden). */
+  scoreBoost?: number;
   /** Top 5 living snakes, longest first. */
   leaders: HudLeader[];
 }
@@ -90,6 +116,7 @@ export class UIManager {
     pause: $<HTMLElement>('screen-pause'),
     gameover: $<HTMLElement>('screen-gameover'),
     settings: $<HTMLElement>('screen-settings'),
+    lobby: $<HTMLElement>('screen-lobby'),
   };
   private readonly hudScore = $('hud-score');
   private readonly hudLength = $('hud-length');
@@ -134,13 +161,44 @@ export class UIManager {
   private unlockTimer = 0;
   private unlocking = false;
 
+  // Room dialog and lobby
+  private readonly roomModal = $<HTMLDivElement>('room-modal');
+  private readonly roomForm = $<HTMLFormElement>('room-form');
+  private readonly roomTitle = $('room-modal-title');
+  private readonly roomHint = $('room-modal-hint');
+  private readonly roomName = $<HTMLInputElement>('room-name');
+  private readonly roomCodeInput = $<HTMLInputElement>('room-code');
+  private readonly roomError = $('room-error');
+  private readonly roomCancel = $<HTMLButtonElement>('room-cancel');
+  private readonly roomSubmit = $<HTMLButtonElement>('room-submit');
+  private readonly lobbyCode = $('lobby-code');
+  private readonly lobbyStatus = $('lobby-status');
+  private readonly lobbyPlayers = $<HTMLOListElement>('lobby-players');
+  private readonly lobbyBotsRow = $('lobby-bots-row');
+  private readonly lobbyBots = $('lobby-bots');
+  private readonly lobbyBotsMinus = $<HTMLButtonElement>('lobby-bots-minus');
+  private readonly lobbyBotsPlus = $<HTMLButtonElement>('lobby-bots-plus');
+  private readonly lobbyTotal = $('lobby-total');
+  private readonly lobbyWaitNote = $('lobby-wait-note');
+  private readonly lobbyStart = $<HTMLButtonElement>('btn-lobby-start');
+  private readonly btnCopyCode = $<HTMLButtonElement>('btn-copy-code');
+  private readonly btnAgain = $<HTMLButtonElement>('btn-again');
+  private readonly btnGoMenu = $<HTMLButtonElement>('btn-go-menu');
+  private readonly btnResume = $<HTMLButtonElement>('btn-resume');
+  private readonly btnRestart = $<HTMLButtonElement>('btn-restart');
+  private readonly btnPauseMenu = $<HTMLButtonElement>('btn-pause-menu');
+  private roomMode: 'create' | 'join' = 'create';
+  private currentLobby: LobbyState | null = null;
+  
   private currentScreen: ScreenName | null = null;
   private settingsReturn: ScreenName = 'menu';
   private toastTimer = 0;
   private hintTimer = 0;
-  private lastHud = { score: -1, length: -1, time: '', boost: -1, low: false, boosting: false, abilities: '', leaders: '' };
+  private lastHud = { score: -1, length: -1, time: '', boost: -1, low: false, boosting: false, abilities: '', kota: -1, leaders: '' };
   private readonly abChips = {} as Record<AbilityKind, HTMLElement>;
   private readonly abTexts = {} as Record<AbilityKind, HTMLElement>;
+  private readonly abKota = $('ab-kota');
+  private readonly abKotaText = $('ab-kota-text');
 
   constructor(private readonly actions: UIActions) {
     for (const kind of ABILITY_ORDER) {
@@ -159,6 +217,8 @@ export class UIManager {
       });
     };
     click($('btn-play'), () => this.actions.onPlay());
+    click($('btn-create-room'), () => this.openRoomModal('create'));
+    click($('btn-join-room'), () => this.openRoomModal('join'));
     click($('btn-pause'), () => this.actions.onPauseClick());
     click($('btn-resume'), () => this.actions.onResume());
     click($('btn-restart'), () => this.actions.onRestart());
@@ -174,6 +234,45 @@ export class UIManager {
       this.actions.onResetProgress();
       this.resetConfirm.classList.add('hidden');
       this.showToast('Progress reset.');
+    });
+
+    // Room dialog and lobby.
+    this.roomForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.submitRoomForm();
+    });
+    this.roomCancel.addEventListener('click', () => {
+      this.actions.onUiSound();
+      this.closeRoomModal();
+    });
+    this.roomModal.addEventListener('click', (e) => {
+      if (e.target === this.roomModal && !this.roomSubmit.disabled) {
+        this.actions.onUiSound();
+        this.closeRoomModal();
+      }
+    });
+    this.roomModal.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !this.roomSubmit.disabled) {
+        e.preventDefault();
+        this.closeRoomModal();
+      }
+    });
+    click(this.lobbyBotsMinus, () => this.actions.onLobbyBots(-1));
+    click(this.lobbyBotsPlus, () => this.actions.onLobbyBots(1));
+    click(this.lobbyStart, () => this.actions.onLobbyStart());
+    click($('btn-lobby-leave'), () => this.actions.onLobbyLeave());
+    click(this.btnCopyCode, () => {
+      const code = this.currentLobby?.code ?? '';
+      if (!code) return;
+      const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+      if (clip && typeof clip.writeText === 'function') {
+        clip
+          .writeText(code)
+          .then(() => this.showToast('Room code copied.', undefined, undefined, 1800))
+          .catch(() => this.showToast(`Room code: ${code}`, undefined, undefined, 3000));
+      } else {
+        this.showToast(`Room code: ${code}`, undefined, undefined, 3000);
+      }
     });
 
     for (const btn of this.diffBtns) {
@@ -302,15 +401,40 @@ export class UIManager {
     this.showScreen(this.settingsReturn);
   }
 
-  showPause(): void {
+  showPause(opts?: { canResume?: boolean }): void {
+    this.btnResume.classList.toggle('hidden', opts?.canResume === false);
     this.showScreen('pause');
   }
 
-  showGameOver(result: MatchResult, cause: string, outcome: MatchRecordOutcome): void {
+  /**
+   * Adjust the static pause and game-over button labels for the current mode.
+   * Single player keeps the original labels.
+   */
+  configureRoomButtons(mode: 'single' | 'host' | 'client'): void {
+    this.btnRestart.textContent = mode === 'single' ? 'Restart' : 'End round';
+    this.btnRestart.classList.toggle('hidden', mode === 'client');
+    this.btnPauseMenu.textContent = mode === 'single' ? 'Main menu' : 'Leave room';
+    this.btnAgain.textContent = 'Play again';
+    this.btnAgain.classList.remove('hidden');
+    this.btnGoMenu.textContent = 'Main menu';
+    this.btnGoMenu.classList.remove('hidden');
+    this.btnResume.classList.remove('hidden');
+  }
+
+  showGameOver(result: MatchResult, cause: string, outcome: MatchRecordOutcome, opts?: GameOverOptions): void {
     this.showScreen('gameover');
     this.hud.classList.add('hidden');
-    $('go-title').textContent = 'Eliminated';
-    $('go-reason').textContent = cause;
+    $('go-title').textContent = opts?.title ?? 'Eliminated';
+    $('go-reason').textContent = opts?.reason ?? cause;
+    this.btnAgain.textContent = opts?.primaryLabel ?? 'Play again';
+    this.btnAgain.classList.toggle('hidden', opts?.primaryLabel === undefined && false);
+    const secondary = opts?.secondaryLabel === undefined ? 'Main menu' : opts.secondaryLabel;
+    if (secondary === null) {
+      this.btnGoMenu.classList.add('hidden');
+    } else {
+      this.btnGoMenu.classList.remove('hidden');
+      this.btnGoMenu.textContent = secondary;
+    }
     $('go-score').textContent = String(result.score);
     $('go-length').textContent = String(result.maxLength);
     $('go-time').textContent = formatTime(result.survivalTime);
@@ -333,7 +457,7 @@ export class UIManager {
     this.showScreen(null);
     this.hud.classList.remove('hidden');
     document.body.classList.add('playing');
-    this.lastHud = { score: -1, length: -1, time: '', boost: -1, low: false, boosting: false, abilities: '', leaders: '' };
+    this.lastHud = { score: -1, length: -1, time: '', boost: -1, low: false, boosting: false, abilities: '', kota: -1, leaders: '' };
   }
 
   hideHud(): void {
@@ -524,6 +648,143 @@ export class UIManager {
   }
 
   // ---------------------------------------------------------------------------
+  // Room dialog and lobby
+  // ---------------------------------------------------------------------------
+
+  openRoomModal(mode: 'create' | 'join'): void {
+    this.roomMode = mode;
+    this.roomTitle.textContent = mode === 'create' ? 'Create room' : 'Join room';
+    this.roomHint.textContent = mode === 'create' ? 'A room holds 5 players. Type your name first.' : 'Type your name and the 5-letter room code.';
+    this.roomCodeInput.classList.toggle('hidden', mode === 'create');
+    this.roomSubmit.textContent = mode === 'create' ? 'Create room' : 'Join room';
+    this.roomError.classList.add('hidden');
+    this.roomError.textContent = '';
+    const last = this.roomName.value;
+    this.roomName.value = last;
+    this.roomCodeInput.value = '';
+    this.roomSubmit.disabled = false;
+    this.roomCancel.disabled = false;
+    this.roomModal.classList.remove('hidden');
+    this.roomName.focus();
+  }
+
+  closeRoomModal(): void {
+    this.roomModal.classList.add('hidden');
+  }
+
+  showRoomError(text: string): void {
+    this.roomError.textContent = text;
+    this.roomError.classList.remove('hidden');
+  }
+
+  /** Lock the room dialog while connecting. */
+  setRoomBusy(busy: boolean, label?: string): void {
+    this.roomSubmit.disabled = busy;
+    this.roomCancel.disabled = busy;
+    this.roomName.disabled = busy;
+    this.roomCodeInput.disabled = busy;
+    this.roomSubmit.textContent = busy ? label ?? 'Please wait…' : this.roomMode === 'create' ? 'Create room' : 'Join room';
+  }
+
+  private submitRoomForm(): void {
+    if (this.roomSubmit.disabled) return;
+    this.actions.onUiSound();
+    const name = sanitizePlayerName(this.roomName.value);
+    if (!name) {
+      this.roomName.focus();
+      return this.showRoomError('Type your name first.');
+    }
+    let code = '';
+    if (this.roomMode === 'join') {
+      code = normalizeRoomCode(this.roomCodeInput.value);
+      if (!isValidRoomCode(code)) {
+        this.roomCodeInput.focus();
+        return this.showRoomError('Enter the 5-letter room code.');
+      }
+    }
+    this.roomError.classList.add('hidden');
+    this.actions.onSubmitRoom(this.roomMode, name, code);
+  }
+
+  /** Show the room lobby for the local player (host or client). */
+  showLobby(lobby: LobbyState, you: number, isHost: boolean): void {
+    this.showScreen('lobby');
+    this.hud.classList.add('hidden');
+    this.updateLobby(lobby, you, isHost);
+  }
+
+  updateLobby(lobby: LobbyState, you: number, isHost: boolean): void {
+    this.currentLobby = lobby;
+    this.lobbyCode.textContent = lobby.code;
+    const players = lobby.players.slice().sort((a, b) => a.index - b.index);
+
+    const rows: HTMLLIElement[] = [];
+    for (const p of players) {
+      const li = document.createElement('li');
+      li.className = 'lobby-player';
+      const pal = findPaletteById(p.paletteId);
+      const dot = document.createElement('span');
+      dot.className = 'lobby-dot';
+      if (pal) {
+        dot.style.background = pal.gradient
+          ? `linear-gradient(135deg, ${pal.gradient.map(hex).join(', ')})`
+          : hex(pal.body);
+      }
+      const name = document.createElement('span');
+      name.className = 'lobby-name';
+      name.textContent = p.name;
+      li.append(dot, name);
+      if (p.index === 0) {
+        const tag = document.createElement('span');
+        tag.className = 'lobby-tag host';
+        tag.textContent = 'Host';
+        li.append(tag);
+      }
+      if (p.index === you) {
+        const tag = document.createElement('span');
+        tag.className = 'lobby-tag you';
+        tag.textContent = 'You';
+        li.append(tag);
+      }
+      li.dataset.index = String(p.index);
+      rows.push(li);
+    }
+    // Empty slots show how many players are still needed.
+    for (let i = players.length; i < ROOM_MAX_PLAYERS; i++) {
+      const li = document.createElement('li');
+      li.className = 'lobby-player empty';
+      li.textContent = 'Empty slot';
+      rows.push(li);
+    }
+    this.lobbyPlayers.replaceChildren(...rows);
+
+    this.lobbyBotsRow.classList.toggle('hidden', !isHost);
+    this.lobbyWaitNote.classList.toggle('hidden', isHost);
+    this.lobbyStart.classList.toggle('hidden', !isHost);
+    this.lobbyBots.textContent = String(lobby.bots);
+    this.lobbyBotsMinus.disabled = lobby.bots <= 0;
+    this.lobbyBotsPlus.disabled = lobby.bots >= ROOM_MAX_BOTS;
+
+    const total = players.length + lobby.bots;
+    const arena = arenaSizeForSnakes(Math.max(ROOM_MIN_PLAYERS, total));
+    this.lobbyTotal.textContent = `${total} snakes in the arena (${players.length} players + ${lobby.bots} bots) · Arena ${arena} × ${arena}`;
+
+    const need = ROOM_MAX_PLAYERS - players.length;
+    if (isHost) {
+      this.lobbyStatus.textContent =
+        need > 0
+          ? `Waiting for players… ${players.length} / ${ROOM_MAX_PLAYERS}. A room needs ${ROOM_MAX_PLAYERS} players to start (${need} more).`
+          : 'All 5 players are in. Ready to start!';
+      this.lobbyStart.disabled = need > 0;
+    } else {
+      this.lobbyStatus.textContent =
+        need > 0
+          ? `Waiting for players… ${players.length} / ${ROOM_MAX_PLAYERS}. A room needs ${ROOM_MAX_PLAYERS} players to start.`
+          : 'All 5 players are in. Waiting for the host to start…';
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // HUD
   // ---------------------------------------------------------------------------
 
@@ -556,7 +817,7 @@ export class UIManager {
       this.boostMeter.classList.toggle('boosting', state.boosting);
       l.boosting = state.boosting;
     }
-    // Active ability chips: show the remaining time (shield has none).
+    // Active ability chips: show the remaining time in seconds.
     const key = state.abilities.map((a) => `${a.kind}:${a.time === null ? '-' : Math.ceil(a.time)}`).join('|');
     if (key !== l.abilities) {
       l.abilities = key;
@@ -571,6 +832,13 @@ export class UIManager {
         this.abTexts[kind].textContent =
           active.time === null ? ABILITY_LABELS[kind] : `${ABILITY_LABELS[kind]} ${Math.ceil(active.time)}s`;
       }
+    }
+    // Suhana's 4x score boost chip (from a kota ball).
+    const boostSecs = state.scoreBoost && state.scoreBoost > 0 ? Math.ceil(state.scoreBoost) : 0;
+    if (boostSecs !== l.kota) {
+      l.kota = boostSecs;
+      this.abKota.classList.toggle('hidden', boostSecs <= 0);
+      if (boostSecs > 0) this.abKotaText.textContent = `4× Score ${boostSecs}s`;
     }
     this.updateLeaderboard(state.leaders);
   }

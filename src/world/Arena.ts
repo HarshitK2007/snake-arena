@@ -6,9 +6,15 @@ export interface Point2 {
 
 export class Arena {
   constructor(
-    public readonly width: number,
-    public readonly height: number,
+    public width: number,
+    public height: number,
   ) {}
+
+  /** Change the arena size (multiplayer rooms scale it with the snake count). */
+  resize(width: number, height: number): void {
+    this.width = width;
+    this.height = height;
+  }
 
   contains(x: number, y: number): boolean {
     return x >= 0 && y >= 0 && x <= this.width && y <= this.height;

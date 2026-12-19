@@ -1,4 +1,4 @@
-import type { Simulation } from '../world/Simulation';
+import type { GameSim } from '../world/GameSim';
 
 /** Small overlay map: arena bounds, the player and nearby enemies only. */
 export class MinimapRenderer {
@@ -10,7 +10,7 @@ export class MinimapRenderer {
     this.size = canvas.width;
   }
 
-  render(sim: Simulation): void {
+  render(sim: GameSim): void {
     const ctx = this.ctx;
     if (!ctx) return;
     const size = this.size;
@@ -40,9 +40,8 @@ export class MinimapRenderer {
     const px = player.x;
     const py = player.y;
     const rSq = this.radius * this.radius;
-    for (const slot of sim.slots) {
-      const e = slot.snake;
-      if (!e.alive) continue;
+    for (const e of sim.snakes) {
+      if (e === player || !e.alive) continue;
       const dx = e.x - px;
       const dy = e.y - py;
       if (dx * dx + dy * dy > rSq) continue;

@@ -3,7 +3,21 @@
  * The context is created lazily on the first user gesture to respect
  * browser autoplay rules. All methods are safe when audio is unavailable.
  */
-export type SoundName = 'click' | 'food' | 'large' | 'boost' | 'death' | 'kill' | 'gameover' | 'start' | 'unlock';
+export type SoundName =
+  | 'click'
+  | 'food'
+  | 'large'
+  | 'boost'
+  | 'death'
+  | 'kill'
+  | 'gameover'
+  | 'start'
+  | 'unlock'
+  | 'kota'
+  | 'stress';
+
+/** Suhana's walk loop. Replace this file with your own audio, or tell me to swap it. */
+export const SUHANA_WALK_URL = './audio/suhana-walk.mp3';
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
@@ -13,6 +27,15 @@ export class AudioManager {
   private boostActive = false;
   private lastFoodAt = 0;
   enabled = true;
+
+  // Suhana's walk sound loop
+  private walkActive = false;
+  private walkSrc: AudioBufferSourceNode | null = null;
+  private walkGain: GainNode | null = null;
+  private walkBuffer: AudioBuffer | null = null;
+  private walkLoading = false;
+  private walkFallbackTimer: ReturnType<typeof setInterval> | null = null;
+  private walkVolume = 0.85;
 
   /** Call from a user gesture (pointerdown / keydown) to unlock audio. */
   unlock(): void {
@@ -28,6 +51,10 @@ export class AudioManager {
       this.master = this.ctx.createGain();
       this.master.gain.value = 0.5;
       this.master.connect(this.ctx.destination);
+      if (this.walkActive) {
+        this.ensureWalkLoaded();
+        this.startWalk();
+      }
     } catch {
       this.ctx = null;
       this.master = null;
@@ -36,7 +63,124 @@ export class AudioManager {
 
   setEnabled(on: boolean): void {
     this.enabled = on;
-    if (!on) this.setBoosting(false);
+    if (!on) {
+      this.setBoosting(false);
+      this.stopWalkNodes();
+    } else if (this.walkActive) {
+      this.ensureWalkLoaded();
+      this.startWalk();
+    }
+  }
+
+  /** Set the volume of Suhana's walk loop (0..1, on top of the master gain). */
+  setWalkVolume(volume: number): void {
+    this.walkVolume = Math.max(0, Math.min(1.5, volume));
+    if (this.walkGain && this.ctx) this.walkGain.gain.value = this.walkVolume;
+  }
+
+  /**
+   * Start or stop Suhana's walk sound. The WAV/MP3 file is loaded once; if
+   * it is not available, a soft synthesized shuffle is used instead.
+   */
+  setSuhanaWalk(active: boolean): void {
+    if (active === this.walkActive) {
+      if (active) {
+        this.ensureWalkLoaded();
+        if (!this.walkSrc && !this.walkFallbackTimer) this.startWalk();
+      }
+      return;
+    }
+    this.walkActive = active;
+    if (active) {
+      this.ensureWalkLoaded();
+      this.startWalk();
+    } else {
+      this.stopWalkNodes();
+    }
+  }
+
+  private ensureWalkLoaded(): void {
+    if (this.walkBuffer || this.walkLoading || !this.ctx) return;
+    const ctx = this.ctx;
+    this.walkLoading = true;
+    try {
+      fetch(SUHANA_WALK_URL)
+        .then((res) => {
+          if (!res.ok) throw new Error('walk sound not found');
+          return res.arrayBuffer();
+        })
+        .then((data) => ctx.decodeAudioData(data))
+        .then((decoded) => {
+          this.walkBuffer = decoded;
+          // Restart with the real file if the fallback was playing.
+          if (this.walkActive) {
+            this.stopWalkNodes();
+            this.startWalk();
+          }
+        })
+        .catch(() => {
+          // Keep the synthesized fallback sound.
+        })
+        .finally(() => {
+          this.walkLoading = false;
+        });
+    } catch {
+      this.walkLoading = false;
+    }
+  }
+
+  private startWalk(): void {
+    if (!this.walkActive || !this.enabled || !this.ctx || !this.master) return;
+    if (this.walkSrc || this.walkFallbackTimer) return;
+    if (this.walkBuffer) {
+      try {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.walkBuffer;
+        src.loop = true;
+        const gain = this.ctx.createGain();
+        gain.gain.value = this.walkVolume;
+        src.connect(gain);
+        gain.connect(this.master);
+        src.start();
+        this.walkSrc = src;
+        this.walkGain = gain;
+        return;
+      } catch {
+        // fall through to the synthesized shuffle
+      }
+    }
+    // Fallback until the audio file arrives: a quiet soft footstep shuffle.
+    this.walkFallbackTimer = setInterval(() => {
+      if (!this.walkActive || !this.enabled || !this.ctx) return;
+      this.tone(150, 0.09, 'triangle', 0.24, 95);
+      this.tone(85, 0.07, 'sine', 0.18, 65, 0.13);
+    }, 360);
+  }
+
+  private stopWalkNodes(): void {
+    if (this.walkFallbackTimer !== null) {
+      clearInterval(this.walkFallbackTimer);
+      this.walkFallbackTimer = null;
+    }
+    const src = this.walkSrc;
+    const gain = this.walkGain;
+    this.walkSrc = null;
+    this.walkGain = null;
+    if (src) {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch {
+        // ignore stop errors
+      }
+    }
+    if (gain) {
+      try {
+        gain.disconnect();
+      } catch {
+        // ignore
+      }
+    }
   }
 
   private tone(freq: number, dur: number, type: OscillatorType, gain: number, slideTo?: number, delay = 0): void {
@@ -105,6 +249,15 @@ export class AudioManager {
         this.tone(523, 0.12, 'triangle', 0.14, 784);
         this.tone(784, 0.2, 'sine', 0.12, 1046, 0.1);
         break;
+      case 'kota':
+        this.tone(660, 0.1, 'triangle', 0.18, 880);
+        this.tone(990, 0.16, 'sine', 0.14, 1320, 0.08);
+        this.tone(1320, 0.2, 'sine', 0.1, 1760, 0.16);
+        break;
+      case 'stress':
+        this.tone(240, 0.12, 'sawtooth', 0.12, 180);
+        this.tone(180, 0.12, 'sawtooth', 0.1, 220, 0.1);
+        break;
     }
   }
 
@@ -157,6 +310,8 @@ export class AudioManager {
 
   dispose(): void {
     this.stopBoost();
+    this.walkActive = false;
+    this.stopWalkNodes();
     try {
       void this.ctx?.close();
     } catch {

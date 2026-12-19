@@ -44,6 +44,11 @@ export class FoodManager {
   private refillAccum = 0;
   private queryStamp = 1;
   private scatterSpawned = 0;
+  /** Area scale (1 = 3000 x 3000). Food target and cap follow the arena size. */
+  private areaScale = 1;
+  /** Optional hooks used by the multiplayer host to forward food changes. */
+  onSpawn?: (food: Food) => void;
+  onRemove?: (food: Food) => void;
 
   constructor(
     private readonly config: GameConfig,
@@ -60,10 +65,24 @@ export class FoodManager {
     return this.data.length;
   }
 
+  /** Scale food population with the arena area (used by multiplayer rooms). */
+  setAreaScale(scale: number): void {
+    this.areaScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  }
+
+  private get targetPopulation(): number {
+    const cfg = this.config.food;
+    return Math.max(1, Math.min(Math.round(cfg.targetPopulation * this.areaScale), this.hardCap));
+  }
+
+  private get hardCap(): number {
+    return Math.max(1, Math.round(this.config.food.hardMaxFood * Math.max(1, this.areaScale)));
+  }
+
   /** Spawn one food item. Returns null if the arena food hard cap is reached. */
   spawn(kind: FoodKind, x: number, y: number, growth?: number, color?: number): Food | null {
     const cfg = this.config.food;
-    if (this.data.length >= cfg.hardMaxFood) return null;
+    if (this.data.length >= this.hardCap) return null;
     const radius = foodRadius(this.config, kind);
     const mx = this.arena.clampX(x, radius + 1);
     const my = this.arena.clampY(y, radius + 1);
@@ -93,12 +112,14 @@ export class FoodManager {
     food.queryStamp = 0;
     this.data.push(food);
     this.hash.insert(food, radius);
+    this.onSpawn?.(food);
     return food;
   }
 
   /** Remove a food item (collected or expired). Returns it to the pool. */
   remove(food: Food): void {
     if (!food.active) return;
+    this.onRemove?.(food);
     food.active = false;
     this.hash.remove(food, food.radius);
     const idx = this.data.indexOf(food);
@@ -107,14 +128,14 @@ export class FoodManager {
       this.data[idx] = this.data[last];
       this.data.pop();
     }
-    if (this.pool.length < this.config.food.hardMaxFood) this.pool.push(food);
+    if (this.pool.length < this.hardCap) this.pool.push(food);
   }
 
   /** Remove every item and return them to the pool (new match). */
   clear(): void {
     for (const food of this.data) {
       food.active = false;
-      if (this.pool.length < this.config.food.hardMaxFood) this.pool.push(food);
+      if (this.pool.length < this.hardCap) this.pool.push(food);
     }
     this.data.length = 0;
     this.hash.clear();
@@ -154,7 +175,7 @@ export class FoodManager {
   /** Fill the arena up to the target population, respecting the spawn rate. */
   refill(dt: number, isFree: FoodSpawnCheck): void {
     const cfg = this.config.food;
-    const target = Math.min(cfg.targetPopulation, cfg.hardMaxFood);
+    const target = this.targetPopulation;
     if (this.data.length >= target) {
       this.refillAccum = 0;
       return;
@@ -173,7 +194,7 @@ export class FoodManager {
 
   /** Fill instantly (match start). */
   fillInitial(isFree: FoodSpawnCheck): void {
-    const target = Math.min(this.config.food.targetPopulation, this.config.food.hardMaxFood);
+    const target = this.targetPopulation;
     let guard = target * 4;
     while (this.data.length < target && guard-- > 0) {
       this.spawnRandomNormal(isFree, true);

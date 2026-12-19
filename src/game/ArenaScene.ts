@@ -7,12 +7,14 @@ import type { TrailPoint } from '../snake/Snake';
 import type { VisualQuality } from '../storage/SaveManager';
 import type { HudAbility, HudLeader, HudState } from '../ui/UIManager';
 import type { Food } from '../world/FoodManager';
+import type { GameSim } from '../world/GameSim';
 import type { Powerup } from '../world/PowerupManager';
-import type { SimEvent, Simulation } from '../world/Simulation';
+import type { SimEvent } from '../world/Simulation';
 import type { InputState } from '../input/InputManager';
 
 export interface SceneHost {
-  readonly sim: Simulation;
+  /** The world to draw: the local simulation, or the room mirror on clients. */
+  getSim(): GameSim;
   readonly config: GameConfig;
   readonly perf: PerfMonitor;
   readonly input: {
@@ -22,12 +24,16 @@ export interface SceneHost {
   readonly audio: {
     play(name: string): void;
     setBoosting(active: boolean): void;
+    /** Suhana's walk sound loop (stops when false). */
+    setSuhanaWalk(active: boolean): void;
   };
   getQuality(): VisualQuality;
   getShowMinimap(): boolean;
   setHud(state: HudState): void;
   /** App-level reaction to simulation events (save, game over screen, audio...). */
   handleEvent(ev: SimEvent): void;
+  /** Called once per rendered frame (room host uses it to send snapshots). */
+  onFrame?(dt: number): void;
 }
 
 interface Particle {
@@ -124,6 +130,7 @@ export class ArenaScene extends Phaser.Scene {
   private camViewY = 0;
   private camInit = false;
   private boostSoundOn = false;
+  private walkSoundOn = false;
   private hudTimer = 0;
   private minimapTimer = 0;
   private boostFxTimer = 0;
@@ -154,7 +161,9 @@ export class ArenaScene extends Phaser.Scene {
     cam.setBackgroundColor('#0b1220');
     // Bounds are a little larger than the arena so the camera can show a strip
     // of space outside the wall when the player is at the boundary.
-    cam.setBounds(-CAM_OUTSIDE_MAX, -CAM_OUTSIDE_MAX, cfg.world.width + 2 * CAM_OUTSIDE_MAX, cfg.world.height + 2 * CAM_OUTSIDE_MAX);
+    // (set again in onMatchStarted: room arenas change size with snake count)
+    const arena = this.host.getSim().arena;
+    cam.setBounds(-CAM_OUTSIDE_MAX, -CAM_OUTSIDE_MAX, arena.width + 2 * CAM_OUTSIDE_MAX, arena.height + 2 * CAM_OUTSIDE_MAX);
 
     this.gridGfx = this.add.graphics().setDepth(0);
     this.foodGfx = this.add.graphics().setDepth(1);
@@ -184,12 +193,20 @@ export class ArenaScene extends Phaser.Scene {
 
   /** Call when a new match begins: reset camera, timers and effects. */
   onMatchStarted(): void {
-    const sim = this.host.sim;
+    const sim = this.host.getSim();
     this.accumulator = 0;
     this.camInit = false;
     this.camX = sim.player.x;
     this.camY = sim.player.y;
     this.boostSoundOn = false;
+    if (this.walkSoundOn) {
+      this.walkSoundOn = false;
+      this.host.audio.setSuhanaWalk(false);
+    }
+    // Room arenas scale with the snake count: update the camera bounds and grid.
+    const cam = this.cameras.main;
+    cam.setBounds(-CAM_OUTSIDE_MAX, -CAM_OUTSIDE_MAX, sim.arena.width + 2 * CAM_OUTSIDE_MAX, sim.arena.height + 2 * CAM_OUTSIDE_MAX);
+    this.drawGrid();
     this.hudTimer = 0;
     this.minimapTimer = 0;
     for (const p of this.particles) p.active = false;
@@ -203,8 +220,9 @@ export class ArenaScene extends Phaser.Scene {
   private drawGrid(): void {
     const cfg = this.host.config;
     const g = this.gridGfx;
-    const W = cfg.world.width;
-    const H = cfg.world.height;
+    const arena = this.host.getSim().arena;
+    const W = arena.width;
+    const H = arena.height;
     const cell = cfg.world.gridSize;
     g.clear();
     // Dark red band outside the arena so the boundary is easy to see when the
@@ -232,7 +250,7 @@ export class ArenaScene extends Phaser.Scene {
 
   override update(time: number, delta: number): void {
     const host = this.host;
-    const sim = host.sim;
+    const sim = host.getSim();
     const cfg = host.config;
     const dtRaw = Math.min(delta, 250) / 1000;
     let simMs = 0;
@@ -277,10 +295,18 @@ export class ArenaScene extends Phaser.Scene {
       if (sim.events.length > 0) this.processEvents();
     }
 
+    // Suhana's walk sound plays while she is on the move (not paused, dead or idle).
+    const walkNow = sim.state === 'running' && sim.player.alive && sim.player.palette.walkSound === true;
+    if (walkNow !== this.walkSoundOn) {
+      this.walkSoundOn = walkNow;
+      this.host.audio.setSuhanaWalk(walkNow);
+    }
+
     this.updateCameraAndZoom();
     this.renderWorld(time, dtRaw);
     this.updateHud(dtRaw);
 
+    this.host.onFrame?.(dtRaw);
     this.host.perf.frame(time, delta, simMs);
     const sample = this.host.perf.sample;
     let alive = 0;
@@ -325,15 +351,17 @@ export class ArenaScene extends Phaser.Scene {
   // ---------------------------------------------------------------------------
 
   private processEvents(): void {
-    const sim = this.host.sim;
+    const sim = this.host.getSim();
     const events = sim.events;
+    const localId = sim.player.id;
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
+      const isLocal = 'snakeId' in ev && ev.snakeId === localId;
       if (ev.type === 'death') {
         const snake = sim.snakes[ev.snakeId];
         const color = snake ? snake.palette.body : 0xffffff;
-        this.spawnDeathEffect(ev.x, ev.y, color, ev.isPlayer);
-        if (ev.isPlayer) {
+        this.spawnDeathEffect(ev.x, ev.y, color, isLocal);
+        if (isLocal) {
           if (typeof this.cameras.main.shake === 'function') this.cameras.main.shake(150, 0.006);
         }
       } else if (ev.type === 'powerup') {
@@ -346,7 +374,22 @@ export class ArenaScene extends Phaser.Scene {
         }
       } else if (ev.type === 'shieldBreak') {
         this.rings.push({ x: ev.x, y: ev.y, life: 0.4, maxLife: 0.4, maxR: 62, color: ABILITY_COLORS.shield, width: 3 });
-      } else if (ev.type === 'food' && ev.isPlayer) {
+      } else if (ev.type === 'kota') {
+        // Kota ball pickup: gold sparkle burst.
+        for (let k = 0; k < 10; k++) {
+          const a = (Math.PI * 2 * k) / 10;
+          const sp = 50 + Math.random() * 45;
+          this.spawnParticle(ev.x, ev.y, Math.cos(a) * sp, Math.sin(a) * sp, 0.45, 3.2, k % 2 === 0 ? 0xffd166 : 0xff5fa2);
+        }
+        this.rings.push({ x: ev.x, y: ev.y, life: 0.45, maxLife: 0.45, maxR: 74, color: 0xffd166, width: 3 });
+      } else if (ev.type === 'stress' && isLocal) {
+        // Stress burst: a few red sparks around the head.
+        for (let k = 0; k < 6; k++) {
+          const a = (Math.PI * 2 * k) / 6;
+          const sp = 30 + Math.random() * 30;
+          this.spawnParticle(ev.x, ev.y, Math.cos(a) * sp, Math.sin(a) * sp, 0.3, 2.6, 0xf87171);
+        }
+      } else if (ev.type === 'food' && isLocal) {
         const head = sim.player;
         const color = ev.kind === 'large' ? 0xfde047 : head.palette.head;
         for (let k = 0; k < 2; k++) {
@@ -389,7 +432,7 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   private emitBoostParticle(): void {
-    const sim = this.host.sim;
+    const sim = this.host.getSim();
     const p = sim.player;
     if (!p.alive) return;
     const end = Math.min(p.length, p.availableTrailLength);
@@ -413,7 +456,7 @@ export class ArenaScene extends Phaser.Scene {
   // ---------------------------------------------------------------------------
 
   private renderWorld(timeMs: number, dt: number): void {
-    const sim = this.host.sim;
+    const sim = this.host.getSim();
     const cfg = this.host.config;
     const cam = this.cameras.main;
     const player = sim.player;
@@ -433,8 +476,8 @@ export class ArenaScene extends Phaser.Scene {
     const zoom = cam.zoom;
     const halfW = this.scale.width / (2 * zoom);
     const halfH = this.scale.height / (2 * zoom);
-    const W = cfg.world.width;
-    const H = cfg.world.height;
+    const W = sim.arena.width;
+    const H = sim.arena.height;
     // Away from the walls the camera keeps the player at the middle of the
     // screen. Near a wall it stops following the player and shifts so the
     // boundary is fully visible, with a strip of space outside the wall.
@@ -466,7 +509,7 @@ export class ArenaScene extends Phaser.Scene {
   private drawPowerups(timeMs: number, vx0: number, vy0: number, vx1: number, vy1: number, quality: VisualQuality): void {
     const g = this.powerGfx;
     g.clear();
-    const pickups = this.host.sim.powerups.queryRect(vx0, vy0, vx1, vy1, this.powerScratch);
+    const pickups = this.host.getSim().powerups.queryRect(vx0, vy0, vx1, vy1, this.powerScratch);
     const t = timeMs / 1000;
     for (let i = 0; i < pickups.length; i++) {
       const p = pickups[i];
@@ -507,11 +550,12 @@ export class ArenaScene extends Phaser.Scene {
   private drawFood(timeMs: number, vx0: number, vy0: number, vx1: number, vy1: number, quality: VisualQuality): void {
     const g = this.foodGfx;
     g.clear();
-    const foods = this.host.sim.food.queryRect(
+    const sim = this.host.getSim();
+    const foods = sim.food.queryRect(
       Math.max(0, vx0),
       Math.max(0, vy0),
-      Math.min(this.host.config.world.width, vx1),
-      Math.min(this.host.config.world.height, vy1),
+      Math.min(sim.arena.width, vx1),
+      Math.min(sim.arena.height, vy1),
       this.foodScratch,
     );
     const t = timeMs / 1000;
@@ -527,7 +571,7 @@ export class ArenaScene extends Phaser.Scene {
       g.fillCircle(f.x, f.y, radius);
     }
     // Jiya's food shots in flight: a bright pellet with a short trail.
-    const shots = this.host.sim.foodShots;
+    const shots = sim.foodShots;
     for (let i = 0; i < shots.length; i++) {
       const shot = shots[i];
       g.lineStyle(3, shot.color, 0.4);
@@ -537,13 +581,44 @@ export class ArenaScene extends Phaser.Scene {
       g.fillStyle(0xfde047, 1);
       g.fillCircle(shot.x, shot.y, shot.radius);
     }
+    // Suhana's special "kota" balls: golden-pink orbs with a timer ring.
+    // They blink in the last 3 seconds before they disappear.
+    const balls = sim.kotaBalls;
+    for (let i = 0; i < balls.length; i++) {
+      const b = balls[i];
+      if (b.x < vx0 - 40 || b.x > vx1 + 40 || b.y < vy0 - 40 || b.y > vy1 + 40) continue;
+      const expiring = b.remaining <= 3;
+      if (expiring && Math.sin(t * 18 + b.phase) < -0.1) continue;
+      const pulse = quality === 'low' ? 1 : 1 + 0.1 * Math.sin(t * 5 + b.phase);
+      const r = b.radius * pulse;
+      const frac = clamp(b.remaining / Math.max(0.1, b.maxLife), 0, 1);
+      g.fillStyle(0xff5fa2, 0.18);
+      g.fillCircle(b.x, b.y, r * 2.15);
+      g.fillStyle(0x2a1030, 0.85);
+      g.fillCircle(b.x, b.y, r * 1.04);
+      // Timer ring: the outer arc shrinks as the ball runs out of time.
+      g.lineStyle(2.6, 0xffd166, 0.95);
+      g.beginPath();
+      g.arc(b.x, b.y, r * 1.35, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac, false);
+      g.strokePath();
+      g.lineStyle(2, 0xff5fa2, 0.95);
+      g.strokeCircle(b.x, b.y, r * 1.04);
+      g.fillStyle(0xffe08a, 1);
+      g.fillCircle(b.x, b.y, r * 0.72);
+      g.fillStyle(0xffffff, 0.85);
+      g.fillCircle(b.x - r * 0.22, b.y - r * 0.24, r * 0.2);
+      // Small sparkle cross.
+      g.lineStyle(1.6, 0xfff7d6, 0.85);
+      g.lineBetween(b.x + r * 0.15, b.y - r * 1.65, b.x + r * 0.15, b.y - r * 1.05);
+      g.lineBetween(b.x - r * 0.15, b.y - r * 1.35, b.x + r * 0.45, b.y - r * 1.35);
+    }
   }
 
   private drawSnakes(timeMs: number, vx0: number, vy0: number, vx1: number, vy1: number, quality: VisualQuality): void {
     const g = this.snakeGfx;
     g.clear();
     this.shownFaces.clear();
-    const sim = this.host.sim;
+    const sim = this.host.getSim();
     const spacing = quality === 'low' ? 8 : 5;
     const bxs = this.bodyX;
     const bys = this.bodyY;
@@ -573,8 +648,8 @@ export class ArenaScene extends Phaser.Scene {
       const pal = s.palette;
       // Invincible snakes turn into a see-through ghost.
       const ghost = s.isInvincible;
-      // Garima makes every enemy rainbow coloured.
-      const rainbow = sim.player.palette.rainbowEnemies === true && !s.isPlayer;
+      // Garima makes every enemy rainbow coloured (every snake except herself).
+      const rainbow = sim.player.palette.rainbowEnemies === true && s !== sim.player;
       // Special face skins use a gradient body from head to tail.
       const grad = pal.gradient && pal.gradient.length >= 2 ? pal.gradient : null;
       const bodyAlpha = ghost ? 0.45 : 1;
@@ -588,7 +663,7 @@ export class ArenaScene extends Phaser.Scene {
       };
       const distAt = (i: number): number => (i === count - 1 ? end : Math.min(i * spacing, end));
 
-      // Player outline: a light rim makes the player easy to pick out.
+      // Human outline: a light rim makes players easy to pick out.
       if (s.isPlayer && !pal.skeleton) {
         g.fillStyle(0xf8fafc, ghost ? 0.4 : 0.92);
         for (let i = count - 1; i >= 0; i--) g.fillCircle(bxs[i], bys[i], radiusAt(distAt(i)) + 2.4);
@@ -709,6 +784,34 @@ export class ArenaScene extends Phaser.Scene {
         g.lineStyle(2, ABILITY_COLORS.double, 0.9);
         g.strokeCircle(hx, hy, ring);
       }
+
+      // Suhana's stress animation: after each length drop a red stress mark,
+      // sweat drops and a pulsing red ring pop up on her for a moment.
+      if (s.stressTimer > 0) {
+        const total = this.host.config.snake.suhanaStressDuration;
+        const st = clamp(1 - s.stressTimer / Math.max(0.1, total), 0, 1);
+        const fade = 1 - st * st;
+        const tsec = timeMs / 1000;
+        g.lineStyle(3, 0xf87171, 0.85 * fade);
+        g.strokeCircle(hx, hy, r * (1.7 + 0.45 * Math.sin(tsec * 16)));
+        // Stress mark: four short red marks above the head.
+        const markX = hx;
+        const markY = hy - r * 2.6 - 10 - 8 * st;
+        g.lineStyle(2.6, 0xef4444, fade);
+        g.lineBetween(markX - 8, markY - 3, markX - 2, markY - 8);
+        g.lineBetween(markX + 8, markY - 3, markX + 2, markY - 8);
+        g.lineBetween(markX - 7, markY + 5, markX - 2, markY);
+        g.lineBetween(markX + 7, markY + 5, markX + 2, markY);
+        // Sweat drops flying out to both sides.
+        for (let k = 0; k < 3; k++) {
+          const ph = (st + k / 3) % 1;
+          const side = k % 2 === 0 ? 1 : -1;
+          const dx = side * (r * 1.3 + ph * 20);
+          const dy = -r * 1.5 - 6 + ph * 14;
+          g.fillStyle(0x7dd3fc, (1 - ph) * fade);
+          g.fillCircle(hx + dx, hy + dy, 2.4 - ph * 0.8);
+        }
+      }
     }
     // Hide face sprites for snakes that are dead or off screen.
     for (const [key, img] of this.faceSprites) {
@@ -781,7 +884,7 @@ export class ArenaScene extends Phaser.Scene {
 
   private updateHud(dt: number): void {
     const host = this.host;
-    const sim = host.sim;
+    const sim = host.getSim();
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.1;
@@ -795,7 +898,7 @@ export class ArenaScene extends Phaser.Scene {
       const abilities: HudAbility[] = [];
       if (player.speedTimer > 0) abilities.push({ kind: 'speed', time: player.speedTimer });
       if (player.doubleFoodTimer > 0) abilities.push({ kind: 'double', time: player.doubleFoodTimer });
-      if (player.shield) abilities.push({ kind: 'shield', time: null });
+      if (player.shield) abilities.push({ kind: 'shield', time: Math.max(0, player.shieldTimer) });
       if (player.invincibleTimer > 0) abilities.push({ kind: 'invincible', time: player.invincibleTimer });
       host.setHud({
         score,
@@ -804,6 +907,7 @@ export class ArenaScene extends Phaser.Scene {
         boostFraction,
         boosting: player.boosting && player.alive,
         abilities,
+        scoreBoost: player.scoreBoostTimer > 0 ? player.scoreBoostTimer : 0,
         leaders: this.topLeaders(),
       });
     }
@@ -820,20 +924,22 @@ export class ArenaScene extends Phaser.Scene {
    * or by the skin name when a special face snake is selected.
    */
   private topLeaders(): HudLeader[] {
-    const alive = this.host.sim.snakes.filter((s) => s.alive);
+    const sim = this.host.getSim();
+    const alive = sim.snakes.filter((s) => s.alive);
     alive.sort((a, b) => b.length - a.length);
     const out: HudLeader[] = [];
     for (let i = 0; i < alive.length && i < LEADERBOARD_SIZE; i++) {
       const s = alive[i];
       const pal = s.palette;
       const special = Boolean(pal.face);
+      const local = s === sim.player;
       out.push({
         id: s.id,
-        name: s.isPlayer ? (special ? pal.name : 'You') : s.name,
+        name: local ? (special ? pal.name : 'You') : s.name,
         length: Math.floor(s.length),
         color: hexColor(pal.body),
         gradient: pal.gradient ? `linear-gradient(135deg, ${pal.gradient.map(hexColor).join(', ')})` : undefined,
-        you: s.isPlayer,
+        you: local,
       });
     }
     return out;

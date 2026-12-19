@@ -14,6 +14,8 @@ export interface TrailPoint {
 export interface SnakeStats {
   foodEaten: number;
   growthCollected: number;
+  /** Extra score: Suhana's kota balls and extra points from her 4x score boost. */
+  bonusScore: number;
   kills: number;
   boostsStarted: number;
   boostTime: number;
@@ -32,6 +34,7 @@ export function emptyStats(): SnakeStats {
   return {
     foodEaten: 0,
     growthCollected: 0,
+    bonusScore: 0,
     kills: 0,
     boostsStarted: 0,
     boostTime: 0,
@@ -82,6 +85,27 @@ export class Snake {
   doubleFoodTimer = 0;
   /** Seconds left of invincibility (pass through snakes and walls). */
   invincibleTimer = 0;
+  /** Seconds left before the shield bursts (runs out). */
+  shieldTimer = 0;
+  /** Seconds left of Suhana's 4x score boost from a kota ball. */
+  scoreBoostTimer = 0;
+  /** Seconds left of Suhana's stress animation after she loses length. */
+  stressTimer = 0;
+
+  // --- Remote render copy (multiplayer client side) ---
+  /** True when this snake is a render-only copy driven by host snapshots. */
+  remote = false;
+  private rHasTarget = false;
+  private rFromX = 0;
+  private rFromY = 0;
+  private rToX = 0;
+  private rToY = 0;
+  private rFromAngle = 0;
+  private rToAngle = 0;
+  private rFromLen = 0;
+  private rToLen = 0;
+  private rElapsed = 0;
+  private rDuration = 1 / 15;
 
   constructor(
     id: number,
@@ -137,6 +161,11 @@ export class Snake {
     return this.palette.god === true;
   }
 
+  /** True while Suhana's 4x score boost from a kota ball is active. */
+  get hasScoreBoost(): boolean {
+    return this.scoreBoostTimer > 0;
+  }
+
   /** Apply the god/skin speed factor and the speed ability to a base speed. */
   private applySpeed(base: number, config: GameConfig): number {
     const god = this.isGod ? config.snake.godSpeedMultiplier : 1;
@@ -167,6 +196,7 @@ export class Snake {
         break;
       case 'shield':
         this.shield = true;
+        this.shieldTimer = Math.max(this.shieldTimer, ab.shieldDuration);
         break;
       case 'invincible':
         this.invincibleTimer = Math.max(this.invincibleTimer, ab.invincibleDuration);
@@ -179,6 +209,9 @@ export class Snake {
     if (this.speedTimer > 0) this.speedTimer = Math.max(0, this.speedTimer - dt);
     if (this.doubleFoodTimer > 0) this.doubleFoodTimer = Math.max(0, this.doubleFoodTimer - dt);
     if (this.invincibleTimer > 0) this.invincibleTimer = Math.max(0, this.invincibleTimer - dt);
+    if (this.shield && this.shieldTimer > 0) this.shieldTimer = Math.max(0, this.shieldTimer - dt);
+    if (this.scoreBoostTimer > 0) this.scoreBoostTimer = Math.max(0, this.scoreBoostTimer - dt);
+    if (this.stressTimer > 0) this.stressTimer = Math.max(0, this.stressTimer - dt);
   }
 
   get canBoost(): boolean {
@@ -195,12 +228,6 @@ export class Snake {
   spawn(x: number, y: number, angle: number, length: number, config: GameConfig): void {
     this.bindConfig(config.snake);
     this.configureBoost(config.boost.minExcess);
-    this.x = x;
-    this.y = y;
-    this.prevX = x;
-    this.prevY = y;
-    this.angle = normalizeAngle(angle);
-    this.length = length;
     this.pendingGrowth = 0;
     this.alive = true;
     this.boosting = false;
@@ -210,16 +237,29 @@ export class Snake {
     this.stats.maxLength = length;
     this.boostDropAccum = 0;
     this.shield = false;
+    this.shieldTimer = 0;
     this.speedTimer = 0;
     this.doubleFoodTimer = 0;
     this.invincibleTimer = 0;
-    // trail[1] sits exactly `spacing` behind the head at spawn, so the trail
-    // is full-length immediately; recordTrail() keeps this invariant afterwards.
-    this.trailAcc = config.snake.trailSpacing;
+    this.scoreBoostTimer = 0;
+    this.stressTimer = 0;
+    this.rHasTarget = false;
+    this.resetBody(x, y, angle, length);
+  }
 
-    // Pre-fill the trail so the snake starts with a full body.
+  /** Rebuild the trail behind the head without touching stats or abilities. */
+  private resetBody(x: number, y: number, angle: number, length: number): void {
+    this.x = x;
+    this.y = y;
+    this.prevX = x;
+    this.prevY = y;
+    this.angle = normalizeAngle(angle);
+    this.length = length;
+    // trail[1] sits exactly `spacing` behind the head, so the trail is
+    // full-length immediately; recordTrail() keeps this invariant afterwards.
+    this.trailAcc = this.trailSpacing;
     this.trail.length = 0;
-    const spacing = config.snake.trailSpacing;
+    const spacing = this.trailSpacing;
     const points = Math.ceil((length + spacing * 2) / spacing) + 1;
     const cos = Math.cos(this.angle);
     const sin = Math.sin(this.angle);
@@ -236,9 +276,83 @@ export class Snake {
     this.inputAngle = null;
     this.inputBoost = false;
     this.shield = false;
+    this.shieldTimer = 0;
     this.speedTimer = 0;
     this.doubleFoodTimer = 0;
     this.invincibleTimer = 0;
+    this.scoreBoostTimer = 0;
+    this.stressTimer = 0;
+    this.rHasTarget = false;
+  }
+
+  /** Make this snake a network-driven render copy (multiplayer client). */
+  makeRemote(): void {
+    this.remote = true;
+  }
+
+  /**
+   * Feed one host snapshot into a remote render copy. The body then glides
+   * from the current head position to the new one during `duration` seconds.
+   * Large jumps and new lives rebuild the trail at once.
+   */
+  setRemoteSnapshot(x: number, y: number, angle: number, length: number, alive: boolean, duration = 1 / 15): void {
+    if (!alive) {
+      if (this.alive) this.kill();
+      this.trail.length = 0;
+      this.rHasTarget = false;
+      return;
+    }
+    const jump = Math.hypot(x - this.x, y - this.y);
+    if (!this.alive || !this.rHasTarget || this.trail.length < 2 || jump > 260) {
+      this.alive = true;
+      this.rHasTarget = true;
+      this.resetBody(x, y, angle, length);
+      this.rFromX = x;
+      this.rFromY = y;
+      this.rFromAngle = angle;
+      this.rFromLen = length;
+      this.rToX = x;
+      this.rToY = y;
+      this.rToAngle = angle;
+      this.rToLen = length;
+      this.rElapsed = 0;
+      this.rDuration = Math.max(0.02, duration);
+      return;
+    }
+    this.rFromX = this.x;
+    this.rFromY = this.y;
+    this.rFromAngle = this.angle;
+    this.rFromLen = this.length;
+    this.rToX = x;
+    this.rToY = y;
+    this.rToAngle = angle;
+    this.rToLen = length;
+    this.rElapsed = 0;
+    this.rDuration = Math.max(0.02, duration);
+  }
+
+  /** Advance the interpolation of a remote render copy by dt seconds. */
+  stepRemote(dt: number): void {
+    if (!this.remote || !this.alive || !this.rHasTarget) return;
+    this.rElapsed = Math.min(this.rDuration, this.rElapsed + dt);
+    const t = this.rElapsed / this.rDuration;
+    const px = this.x;
+    const py = this.y;
+    const nx = this.rFromX + (this.rToX - this.rFromX) * t;
+    const ny = this.rFromY + (this.rToY - this.rFromY) * t;
+    this.length = this.rFromLen + (this.rToLen - this.rFromLen) * t;
+    let delta = (this.rToAngle - this.rFromAngle) % (Math.PI * 2);
+    if (delta > Math.PI) delta -= Math.PI * 2;
+    if (delta < -Math.PI) delta += Math.PI * 2;
+    this.angle = normalizeAngle(this.rFromAngle + delta * t);
+    this.prevX = px;
+    this.prevY = py;
+    this.x = nx;
+    this.y = ny;
+    const stepLen = Math.hypot(nx - px, ny - py);
+    if (stepLen > 1e-6 && this.trail.length > 0) {
+      this.recordTrail(px, py, nx, ny, stepLen, this.trailSpacing);
+    }
   }
 
   /** Apply pending growth immediately (used by tests and simulation tooling). */
@@ -310,17 +424,11 @@ export class Snake {
 
     // Progressive growth toward the desired length.
     if (this.pendingGrowth > 0) {
-      if (this.length >= cfg.hardMaxLength) {
-        // Hard safety cap: stop accumulating body length.
-        this.pendingGrowth = 0;
-        this.length = cfg.hardMaxLength;
-      } else {
-        // Medium curve: slightly slower above the soft limit, hard cap enforced.
-        const rate = cfg.growthPerSecond * (this.isOverSoftLimit ? 0.6 : 1);
-        const gain = Math.min(this.pendingGrowth, rate * dt);
-        this.pendingGrowth -= gain;
-        this.length = Math.min(cfg.hardMaxLength, this.length + gain);
-      }
+      // Medium curve: slightly slower above the soft limit, no hard cap.
+      const rate = cfg.growthPerSecond * (this.isOverSoftLimit ? 0.6 : 1);
+      const gain = Math.min(this.pendingGrowth, rate * dt);
+      this.pendingGrowth -= gain;
+      this.length += gain;
     }
     if (this.pendingGrowth < 0) this.pendingGrowth = 0;
 

@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { ArenaScene, type SceneHost } from '../game/ArenaScene';
 import { AudioManager, vibrate } from '../audio/AudioManager';
-import { ABILITY_LABELS, createConfig, SNAKE_PALETTES, type AbilityKind, type DifficultyId, type GameConfig } from '../config';
+import { ABILITY_LABELS, createConfig, SNAKE_PALETTES, ENEMY_COUNT_MIN, ENEMY_COUNT_MAX, type AbilityKind, type DifficultyId, type GameConfig } from '../config';
 import { randomSeed } from '../core/rng';
 import { InputManager } from '../input/InputManager';
 import { PerfMonitor } from '../perf/PerfMonitor';
@@ -9,6 +9,7 @@ import { SaveManager, type VisualQuality } from '../storage/SaveManager';
 import { UIManager, type HudState, type UIActions } from '../ui/UIManager';
 import type { MatchResult, SimEvent, Simulation as SimulationType } from '../world/Simulation';
 import { Simulation } from '../world/Simulation';
+import type { GameSim } from '../world/GameSim';
 
 const CAUSE_TEXT: Record<string, string> = {
   wall: 'You crashed into the arena wall.',
@@ -56,6 +57,10 @@ export class App implements SceneHost {
   readonly audio = new AudioManager();
   readonly input: InputManager;
   readonly scene: ArenaScene;
+
+  getSim(): GameSim {
+    return this.sim;
+  }
 
   private game!: Phaser.Game;
   private settingsReturn: 'menu' | 'pause' = 'menu';
@@ -172,6 +177,23 @@ export class App implements SceneHost {
         this.applySettings();
         this.ui.refreshSaveView(this.save.get());
         this.audio.play('unlock');
+      },
+      onSubmitRoom: (_mode: 'create' | 'join', _name: string, _code: string) => {
+        // When creating or joining, start the match with the saved config.
+        this.startMatch({ difficulty: this.save.get().difficulty, seed: randomSeed(), botCount: this.save.get().enemyCount });
+        this.ui.closeRoomModal();
+      },
+      onLobbyLeave: () => {
+        this.returnToMenu();
+      },
+      onLobbyStart: () => {
+        this.ui.closeRoomModal();
+      },
+      onLobbyBots: (delta: number) => {
+        const current = this.save.get().enemyCount;
+        const next = Math.max(ENEMY_COUNT_MIN, Math.min(ENEMY_COUNT_MAX, current + delta));
+        this.save.setEnemyCount(next);
+        this.ui.refreshSaveView(this.save.get());
       },
       onUiSound: () => {
         this.audio.unlock();

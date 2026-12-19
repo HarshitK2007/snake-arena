@@ -1,11 +1,13 @@
 import type { AbilityKind, DifficultyId, GameConfig, Palette, PersonalityId } from '../config';
 import {
+  arenaSizeForSnakes,
   BOT_NAMES,
   BOT_PALETTES,
   DIFFICULTY,
   ENEMY_COUNT_MAX,
   PERSONALITIES,
   PERSONALITY_ORDER,
+  ROOM_MAX_BOTS,
   SNAKE_PALETTES,
 } from '../config';
 import { AIController } from '../ai/AIController';
@@ -39,8 +41,17 @@ export type SimEvent =
   | { type: 'spawn'; snakeId: number; isPlayer: boolean; x: number; y: number }
   | { type: 'boostDrop'; snakeId: number; isPlayer: boolean }
   | { type: 'powerup'; snakeId: number; isPlayer: boolean; kind: AbilityKind; x: number; y: number }
-  | { type: 'shieldBreak'; snakeId: number; isPlayer: boolean; x: number; y: number }
+  | { type: 'shieldBreak'; snakeId: number; isPlayer: boolean; x: number; y: number; reason?: 'hit' | 'timeout' }
+  | { type: 'stress'; snakeId: number; isPlayer: boolean; x: number; y: number; length: number }
+  | { type: 'kota'; snakeId: number; isPlayer: boolean; x: number; y: number; score: number; multiplier: number; duration: number }
   | { type: 'gameover'; result: MatchResult };
+
+/** One human player in a multiplayer room (id = human index 0..4). */
+export interface HumanSpec {
+  id: number;
+  name: string;
+  palette: Palette;
+}
 
 export interface MatchOptions {
   difficulty: DifficultyId;
@@ -48,6 +59,10 @@ export interface MatchOptions {
   playerPalette?: Palette;
   /** Number of enemies for this match (defaults to config.bots.count). */
   botCount?: number;
+  /** Multiplayer human roster. When omitted there is one human: the local player. */
+  humans?: HumanSpec[];
+  /** Square arena side length (multiplayer room). When omitted the arena keeps its size. */
+  arenaSize?: number;
 }
 
 export interface BotSlot {
@@ -57,6 +72,22 @@ export interface BotSlot {
   personality: PersonalityId;
   respawnTimer: number;
   respawnCount: number;
+}
+
+/** Suhana's special "kota" ball: a timed bonus food only she can eat. */
+export interface KotaBall {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  /** Seconds left before the ball disappears. */
+  remaining: number;
+  /** Lifetime at spawn (for blink / timer drawing). */
+  maxLife: number;
+  /** Id of the Suhana snake that spawned it. */
+  ownerId: number;
+  /** Render pulse phase. */
+  phase: number;
 }
 
 interface BodyCircle {
@@ -99,10 +130,20 @@ export class Simulation implements AISensor {
   readonly bodyHash = new SpatialHash<BodyCircle>(BODY_CELL_SIZE);
   readonly snakes: Snake[] = [];
   readonly player: Snake;
+  /** All human snakes in the match (index = human id). Single player has one. */
+  humans: Snake[] = [];
+  humanCount = 1;
   slots: BotSlot[] = [];
   /** Food shots in flight (Jiya). */
   foodShots: FoodShot[] = [];
   private foodShotTimers = new Map<number, number>();
+  /** Suhana's special kota balls. */
+  kotaBalls: KotaBall[] = [];
+  private kotaTimers = new Map<number, number>();
+  private shrinkTimers = new Map<number, number>();
+  private kotaBallSeq = 1;
+  /** Optional listener for every event (used by the multiplayer host). */
+  onEvent?: (ev: SimEvent) => void;
 
   state: SimState = 'idle';
   difficulty: DifficultyId = 'normal';
@@ -112,6 +153,7 @@ export class Simulation implements AISensor {
   events: SimEvent[] = [];
 
   private snakeMap = new Map<number, Snake>();
+  private slotById = new Map<number, BotSlot>();
   private circlePool: BodyCircle[] = [];
   private circlePoolIdx = 0;
   private deaths: PendingDeath[] = [];
@@ -141,6 +183,13 @@ export class Simulation implements AISensor {
     this.player.bindConfig(config.snake);
     this.snakes.push(this.player);
     this.snakeMap.set(0, this.player);
+    this.humans = [this.player];
+  }
+
+  /** Push an event and notify the optional listener (multiplayer host). */
+  private emit(ev: SimEvent): void {
+    this.events.push(ev);
+    this.onEvent?.(ev);
   }
 
   /** AISensor implementation (local perception only). */
@@ -173,20 +222,54 @@ export class Simulation implements AISensor {
     this.powerups.clear();
     this.foodShots.length = 0;
     this.foodShotTimers.clear();
+    this.kotaBalls.length = 0;
+    this.kotaTimers.clear();
+    this.shrinkTimers.clear();
+    this.kotaBallSeq = 1;
     this.bodyHash.clear();
     this.circlePoolIdx = 0;
 
-    // Remove previous bot snakes.
-    for (const s of this.snakes.slice(1)) this.snakeMap.delete(s.id);
-    this.snakes.length = 1;
+    // Remove all previous snakes; they are rebuilt below.
+    this.snakes.length = 0;
+    this.snakeMap.clear();
     this.slots = [];
+    this.slotById.clear();
 
-    if (options.playerPalette) this.player.palette = options.playerPalette;
-    this.player.bindConfig(cfg.snake);
+    // --- Humans (single player: just the local player) ---
+    const humanSpecs: HumanSpec[] =
+      options.humans && options.humans.length > 0
+        ? options.humans.slice().sort((a, b) => a.id - b.id)
+        : [{ id: 0, name: 'You', palette: options.playerPalette ?? this.player.palette }];
+    const humanSnakes: Snake[] = [];
+    for (let i = 0; i < humanSpecs.length; i++) {
+      const spec = humanSpecs[i];
+      let snake: Snake;
+      if (i === 0) {
+        snake = this.player;
+        snake.name = spec.name;
+        snake.palette = spec.palette;
+      } else {
+        snake = new Snake(spec.id, spec.name, true, spec.palette, null, cfg.snake.startLength);
+      }
+      snake.bindConfig(cfg.snake);
+      humanSnakes.push(snake);
+      this.snakes.push(snake);
+      this.snakeMap.set(snake.id, snake);
+    }
+    this.humans = humanSnakes;
+    this.humanCount = humanSnakes.length;
 
     // --- Build bot roster with randomized personalities and palettes ---
     const requested = options.botCount ?? cfg.bots.count;
-    const count = Math.max(0, Math.min(ENEMY_COUNT_MAX, Math.floor(requested)));
+    const maxBots = options.humans ? ROOM_MAX_BOTS : ENEMY_COUNT_MAX;
+    const count = Math.max(0, Math.min(maxBots, Math.floor(requested)));
+
+    // Room arenas scale with the total snake count (and food density follows).
+    let arenaSize = options.arenaSize ?? 0;
+    if (!arenaSize && options.humans) arenaSize = arenaSizeForSnakes(this.humanCount + count);
+    if (arenaSize > 0) this.arena.resize(arenaSize, arenaSize);
+    this.food.setAreaScale(options.humans || options.arenaSize ? (this.arena.width * this.arena.height) / (3000 * 3000) : 1);
+
     const personalities: PersonalityId[] = [];
     for (let i = 0; i < count; i++) personalities.push(PERSONALITY_ORDER[i % PERSONALITY_ORDER.length]);
     this.rng.shuffle(personalities);
@@ -194,7 +277,7 @@ export class Simulation implements AISensor {
     const names = this.rng.shuffle(BOT_NAMES.slice());
 
     for (let i = 0; i < count; i++) {
-      const id = i + 1;
+      const id = this.humanCount + i;
       const personality = personalities[i];
       const palette = palettes[i % palettes.length];
       const name = names[i % names.length];
@@ -208,20 +291,23 @@ export class Simulation implements AISensor {
       );
       const slot: BotSlot = { index: i, snake, controller, personality, respawnTimer: 0, respawnCount: 0 };
       this.slots.push(slot);
+      this.slotById.set(id, slot);
       this.snakes.push(snake);
       this.snakeMap.set(id, snake);
     }
 
-    // --- Spawn the player ---
-    const playerSpawn = this.findSpawnPoint({
-      minDistFromPlayer: 0,
-      minDistFromSnake: 200,
-      wallMargin: 320,
-      clearance: 120,
-    }) ?? { x: this.arena.width / 2, y: this.arena.height / 2 };
-    const playerAngle = Math.atan2(this.arena.height / 2 - playerSpawn.y, this.arena.width / 2 - playerSpawn.x) + this.rng.signed() * 0.8;
-    this.player.spawn(playerSpawn.x, playerSpawn.y, playerAngle, cfg.snake.startLength, cfg);
-    this.events.push({ type: 'spawn', snakeId: 0, isPlayer: true, x: this.player.x, y: this.player.y });
+    // --- Spawn the humans ---
+    for (const human of humanSnakes) {
+      const spawn = this.findSpawnPoint({
+        minDistFromPlayer: 0,
+        minDistFromSnake: 200,
+        wallMargin: 320,
+        clearance: 120,
+      }) ?? { x: this.arena.width / 2, y: this.arena.height / 2 };
+      const angle = Math.atan2(this.arena.height / 2 - spawn.y, this.arena.width / 2 - spawn.x) + this.rng.signed() * 0.8;
+      human.spawn(spawn.x, spawn.y, angle, cfg.snake.startLength, cfg);
+      this.emit({ type: 'spawn', snakeId: human.id, isPlayer: true, x: human.x, y: human.y });
+    }
 
     // --- Spawn the bots ---
     for (const slot of this.slots) {
@@ -248,6 +334,9 @@ export class Simulation implements AISensor {
     this.powerups.clear();
     this.foodShots.length = 0;
     this.foodShotTimers.clear();
+    this.kotaBalls.length = 0;
+    this.kotaTimers.clear();
+    this.shrinkTimers.clear();
     this.events.length = 0;
   }
 
@@ -268,9 +357,15 @@ export class Simulation implements AISensor {
 
   /** Player input (set by InputManager each frame). */
   setPlayerInput(angle: number | null, boost: boolean): void {
-    if (!this.player.alive) return;
-    this.player.inputAngle = angle;
-    this.player.inputBoost = boost;
+    this.setHumanInput(0, angle, boost);
+  }
+
+  /** Input for one human player (multiplayer host: index = human id). */
+  setHumanInput(index: number, angle: number | null, boost: boolean): void {
+    const snake = this.humans[index];
+    if (!snake || !snake.alive) return;
+    snake.inputAngle = angle;
+    snake.inputBoost = boost;
   }
 
   // ---------------------------------------------------------------------------
@@ -291,17 +386,19 @@ export class Simulation implements AISensor {
     for (const s of this.snakes) {
       if (!s.alive) continue;
       let wantBoost = s.inputBoost;
-      if (s.isPlayer) {
-        // Player heading stays as set by input; null means keep current heading.
-      } else {
-        const slot = this.slots[s.id - 1];
-        if (slot) {
-          const decision = slot.controller.update(dt, s, this);
-          s.inputAngle = decision.desiredAngle;
-          wantBoost = decision.wantBoost;
-        }
+      const slot = this.slotById.get(s.id);
+      if (slot) {
+        // Bots think here; human headings stay as set by input.
+        const decision = slot.controller.update(dt, s, this);
+        s.inputAngle = decision.desiredAngle;
+        wantBoost = decision.wantBoost;
       }
       s.tickAbilities(dt);
+      // Shield bursts when its timer runs out.
+      if (s.shield && s.shieldTimer <= 0) {
+        s.shield = false;
+        this.emit({ type: 'shieldBreak', snakeId: s.id, isPlayer: s.isPlayer, x: s.x, y: s.y, reason: 'timeout' });
+      }
       const before = this.tailDropPoint(s);
       const result = s.advance(dt, cfg, wantBoost);
       if (result.boostDropped > 0) {
@@ -318,6 +415,9 @@ export class Simulation implements AISensor {
     // 2. Food and ability pickup collection.
     this.collectFood();
     this.collectPowerups();
+
+    // 2b. Suhana's powers: length shrink + stress, kota balls.
+    this.updateSuhana(dt);
 
     // 3. Refresh the collision grid with post-move positions.
     this.rebuildBodyGrid();
@@ -401,7 +501,7 @@ export class Simulation implements AISensor {
       const dy = tail.y + this.rng.signed() * 7;
       const food = this.food.spawn('drop', dx, dy, this.config.boost.dropGrowth, snake.palette.body);
       if (food) {
-        this.events.push({ type: 'boostDrop', snakeId: snake.id, isPlayer: snake.isPlayer });
+        this.emit({ type: 'boostDrop', snakeId: snake.id, isPlayer: snake.isPlayer });
       }
     }
   }
@@ -447,8 +547,12 @@ export class Simulation implements AISensor {
           const growth = f.growth * mult;
           s.stats.foodEaten++;
           s.stats.growthCollected += growth;
+          // Suhana's 4x score boost adds the extra 3x while it lasts.
+          if (s.scoreBoostTimer > 0) {
+            s.stats.bonusScore += growth * cfg.scoring.scorePerGrowth * (cfg.snake.kotaBallScoreMultiplier - 1);
+          }
           s.addGrowth(growth * cfg.snake.growthEfficiency);
-          this.events.push({ type: 'food', snakeId: s.id, isPlayer: s.isPlayer, kind: f.kind, growth });
+          this.emit({ type: 'food', snakeId: s.id, isPlayer: s.isPlayer, kind: f.kind, growth });
         }
       }
     }
@@ -469,9 +573,115 @@ export class Simulation implements AISensor {
         if (distanceSq(s.x, s.y, p.x, p.y) <= sum * sum) {
           this.powerups.remove(p);
           s.grantAbility(p.kind, cfg);
-          this.events.push({ type: 'powerup', snakeId: s.id, isPlayer: s.isPlayer, kind: p.kind, x: p.x, y: p.y });
+          this.emit({ type: 'powerup', snakeId: s.id, isPlayer: s.isPlayer, kind: p.kind, x: p.x, y: p.y });
         }
       }
+    }
+  }
+
+  /**
+   * Suhana's powers:
+   * - every 5 s she loses 10% of her current length (not below minLength) and
+   *   a stress animation starts on her;
+   * - she spawns special "kota" balls around her that disappear after a while;
+   * - eating a kota ball gives +50 points and 4x score for 5 seconds.
+   */
+  private updateSuhana(dt: number): void {
+    const cfg = this.config;
+    const sc = cfg.snake;
+    for (let i = this.kotaBalls.length - 1; i >= 0; i--) {
+      const b = this.kotaBalls[i];
+      b.remaining -= dt;
+      if (b.remaining <= 0) this.kotaBalls.splice(i, 1);
+    }
+
+    for (const s of this.snakes) {
+      if (!s.alive) continue;
+      if (s.palette.shrink) {
+        let timer = this.shrinkTimers.get(s.id);
+        if (timer === undefined) timer = sc.suhanaShrinkInterval;
+        timer -= dt;
+        if (timer <= 0) {
+          timer = sc.suhanaShrinkInterval;
+          const before = s.length;
+          const next = Math.max(sc.minLength, s.length * (1 - sc.suhanaShrinkFraction));
+          s.length = next;
+          s.pendingGrowth *= 1 - sc.suhanaShrinkFraction;
+          s.stressTimer = sc.suhanaStressDuration;
+          if (next < before) {
+            this.emit({ type: 'stress', snakeId: s.id, isPlayer: s.isPlayer, x: s.x, y: s.y, length: Math.floor(next) });
+          }
+        }
+        this.shrinkTimers.set(s.id, timer);
+      }
+      if (s.palette.kotaBalls) {
+        let owned = 0;
+        for (const b of this.kotaBalls) if (b.ownerId === s.id) owned++;
+        let timer = this.kotaTimers.get(s.id);
+        if (timer === undefined) timer = 0.8;
+        timer -= dt;
+        if (timer <= 0) {
+          timer = sc.kotaBallInterval;
+          if (owned < sc.kotaBallMax) this.spawnKotaBall(s);
+        }
+        this.kotaTimers.set(s.id, timer);
+      }
+    }
+
+    // Only Suhana snakes can eat kota balls.
+    for (const s of this.snakes) {
+      if (!s.alive || !s.palette.kotaBalls) continue;
+      for (let i = this.kotaBalls.length - 1; i >= 0; i--) {
+        const b = this.kotaBalls[i];
+        const sum = s.collisionRadius + b.radius + cfg.food.pickupPadding;
+        if (distanceSq(s.x, s.y, b.x, b.y) > sum * sum) continue;
+        this.kotaBalls.splice(i, 1);
+        s.stats.bonusScore += sc.kotaBallScore;
+        s.scoreBoostTimer = Math.max(s.scoreBoostTimer, sc.kotaBallScoreDuration);
+        this.emit({
+          type: 'kota',
+          snakeId: s.id,
+          isPlayer: s.isPlayer,
+          x: b.x,
+          y: b.y,
+          score: sc.kotaBallScore,
+          multiplier: sc.kotaBallScoreMultiplier,
+          duration: sc.kotaBallScoreDuration,
+        });
+      }
+    }
+  }
+
+  /** Spawn one kota ball near a Suhana snake at a spot clear of bodies. */
+  private spawnKotaBall(owner: Snake): void {
+    const sc = this.config.snake;
+    const radius = sc.kotaBallRadius;
+    const margin = radius + 20;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const angle = this.rng.next() * Math.PI * 2;
+      const dist = sc.kotaBallSpawnMinDist + this.rng.next() * (sc.kotaBallSpawnMaxDist - sc.kotaBallSpawnMinDist);
+      const x = this.arena.clampX(owner.x + Math.cos(angle) * dist, margin);
+      const y = this.arena.clampY(owner.y + Math.sin(angle) * dist, margin);
+      if (!this.isSpawnFreeOfBodies(x, y, radius + 14)) continue;
+      let tooClose = false;
+      for (const other of this.kotaBalls) {
+        if (distanceSq(x, y, other.x, other.y) < 90 * 90) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) continue;
+      this.kotaBalls.push({
+        id: this.kotaBallSeq++,
+        x,
+        y,
+        radius,
+        remaining: sc.kotaBallLifetime,
+        maxLife: sc.kotaBallLifetime,
+        ownerId: owner.id,
+        phase: this.rng.next() * Math.PI * 2,
+      });
+      return;
     }
   }
 
@@ -554,8 +764,9 @@ export class Simulation implements AISensor {
     if (snake.isInvincible) return;
     if (snake.shield) {
       snake.shield = false;
+      snake.shieldTimer = 0;
       snake.invincibleTimer = Math.max(snake.invincibleTimer, this.config.abilities.shieldBreakGrace);
-      this.events.push({ type: 'shieldBreak', snakeId: snake.id, isPlayer: snake.isPlayer, x: snake.x, y: snake.y });
+      this.emit({ type: 'shieldBreak', snakeId: snake.id, isPlayer: snake.isPlayer, x: snake.x, y: snake.y, reason: 'hit' });
       return;
     }
     this.markDeath(snake, cause, killer);
@@ -668,15 +879,15 @@ export class Simulation implements AISensor {
     // Credit the killer when it was a real opponent.
     if (killer && killer.id !== snake.id && killer.alive) {
       killer.stats.kills++;
-      if (!killer.isPlayer) {
-        const killerSlot = this.slots[killer.id - 1];
-        killerSlot?.controller.notifyKill();
+      // Suhana's 4x score boost also multiplies elimination bonus points.
+      if (killer.scoreBoostTimer > 0) {
+        killer.stats.bonusScore += this.config.scoring.killBonus * (this.config.snake.kotaBallScoreMultiplier - 1);
       }
-    } else if (cause === 'self' || cause === 'wall' || cause === 'headon') {
-      // No killer credit.
+      const killerSlot = this.slotById.get(killer.id);
+      killerSlot?.controller.notifyKill();
     }
 
-    this.events.push({
+    this.emit({
       type: 'death',
       snakeId: snake.id,
       isPlayer: snake.isPlayer,
@@ -687,11 +898,15 @@ export class Simulation implements AISensor {
     });
 
     if (snake.isPlayer) {
-      this.state = 'over';
-      const result = this.getPlayerResult();
-      this.events.push({ type: 'gameover', result });
+      // Single player: the match ends at once. In a room the round continues
+      // while another human (not an undying god snake) is still alive.
+      const otherHumanAlive = this.humans.some((h) => h !== snake && h.alive && !h.isGod);
+      if (this.humanCount <= 1 || !otherHumanAlive) {
+        this.state = 'over';
+        this.emit({ type: 'gameover', result: this.getPlayerResult() });
+      }
     } else {
-      const slot = this.slots[snake.id - 1];
+      const slot = this.slotById.get(snake.id);
       if (slot) {
         slot.controller.notifyDeath();
         slot.respawnTimer = this.rng.range(this.config.bots.respawnMinDelay, this.config.bots.respawnMaxDelay);
@@ -699,19 +914,17 @@ export class Simulation implements AISensor {
     }
   }
 
-  /** Player score from collected growth and eliminations. */
+  /** Player score from collected growth, eliminations and bonus points. */
   get playerScore(): number {
-    return Math.floor(
-      this.player.stats.growthCollected * this.config.scoring.scorePerGrowth +
-        this.player.stats.kills * this.config.scoring.killBonus,
-    );
+    return this.scoreOf(this.player);
   }
 
-  /** Score for any snake (used by headless AI simulations). */
+  /** Score for any snake (used by headless AI simulations and rooms). */
   scoreOf(snake: Snake): number {
     return Math.floor(
       snake.stats.growthCollected * this.config.scoring.scorePerGrowth +
-        snake.stats.kills * this.config.scoring.killBonus,
+        snake.stats.kills * this.config.scoring.killBonus +
+        snake.stats.bonusScore,
     );
   }
 
@@ -810,7 +1023,7 @@ export class Simulation implements AISensor {
     slot.snake.spawn(spawn.x, spawn.y, angle, length, cfg);
     slot.controller.reset((this.matchSeed ^ Math.imul(slot.index + 7, 0x85ebca6b) ^ (slot.respawnCount * 0x27d4eb2d)) >>> 0);
     slot.respawnCount++;
-    this.events.push({ type: 'spawn', snakeId: slot.snake.id, isPlayer: false, x: spawn.x, y: spawn.y });
+    this.emit({ type: 'spawn', snakeId: slot.snake.id, isPlayer: false, x: spawn.x, y: spawn.y });
     return true;
   }
 

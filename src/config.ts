@@ -26,6 +26,23 @@ export interface SnakeConfig {
   foodShotInterval: number;
   foodShotSpeed: number;
   foodShotRange: number;
+  /** Suhana: length loss every interval (fraction of current length). */
+  suhanaShrinkInterval: number;
+  suhanaShrinkFraction: number;
+  suhanaStressDuration: number;
+  /** Suhana's special "kota" balls: spawn interval, lifetime, max count, size. */
+  kotaBallInterval: number;
+  kotaBallLifetime: number;
+  kotaBallMax: number;
+  kotaBallRadius: number;
+  kotaBallSpawnMinDist: number;
+  kotaBallSpawnMaxDist: number;
+  /** Kota ball pickup: flat bonus points and score multiplier for a short time. */
+  kotaBallScore: number;
+  kotaBallScoreMultiplier: number;
+  kotaBallScoreDuration: number;
+  /** Volume of Suhana's walk sound loop (0..1, on top of the master gain). */
+  suhanaWalkVolume: number;
   /** Length units gained per second while pending growth exists (medium curve). */
   growthPerSecond: number;
   /** Food growth -> length conversion (medium = 1). */
@@ -104,6 +121,8 @@ export interface AbilitiesConfig {
   doubleFoodMultiplier: number;
   doubleFoodDuration: number;
   invincibleDuration: number;
+  /** Shield lifetime: the shield bursts when the timer runs out. */
+  shieldDuration: number;
   /** Short invincibility after a shield breaks, so the snake can get clear. */
   shieldBreakGrace: number;
   pickupRadius: number;
@@ -159,6 +178,25 @@ export const ENEMY_COUNT_MIN = 4;
 export const ENEMY_COUNT_MAX = 24;
 export const ENEMY_COUNT_DEFAULT = 12;
 
+/** Multiplayer room limits. A room needs all 5 human players to start. */
+export const ROOM_MAX_PLAYERS = 5;
+export const ROOM_MIN_PLAYERS = 5;
+export const ROOM_MAX_BOTS = 20;
+export const ROOM_MIN_SNAKES = 5;
+export const ROOM_MAX_SNAKES = 25;
+export const ROOM_DEFAULT_BOTS = 12;
+
+/**
+ * Arena side length (square) for a given number of snakes in a room (5..25).
+ * Keeps the same snake density as the single-player game (13 snakes in a
+ * 3000 x 3000 arena), rounded to the 150 unit grid.
+ */
+export function arenaSizeForSnakes(snakeCount: number): number {
+  const n = Math.min(ROOM_MAX_SNAKES, Math.max(ROOM_MIN_SNAKES, snakeCount));
+  const side = 3000 * Math.sqrt(n / 13);
+  return Math.max(1500, Math.round(side / 150) * 150);
+}
+
 export const DEFAULT_CONFIG: GameConfig = {
   // Compact arena: 3000 x 3000 (was 4000) so action is denser.
   world: { width: 3000, height: 3000, gridSize: 150 },
@@ -178,6 +216,19 @@ export const DEFAULT_CONFIG: GameConfig = {
     foodShotInterval: 1.6,
     foodShotSpeed: 460,
     foodShotRange: 280,
+    suhanaShrinkInterval: 5,
+    suhanaShrinkFraction: 0.1,
+    suhanaStressDuration: 1.5,
+    kotaBallInterval: 2.5,
+    kotaBallLifetime: 12,
+    kotaBallMax: 4,
+    kotaBallRadius: 11,
+    kotaBallSpawnMinDist: 220,
+    kotaBallSpawnMaxDist: 650,
+    kotaBallScore: 50,
+    kotaBallScoreMultiplier: 4,
+    kotaBallScoreDuration: 5,
+    suhanaWalkVolume: 0.85,
     collisionRadiusFactor: 0.86,
     trailSpacing: 4,
     selfCollisionSafeDistance: 34,
@@ -231,6 +282,7 @@ export const DEFAULT_CONFIG: GameConfig = {
     doubleFoodMultiplier: 2,
     doubleFoodDuration: 10,
     invincibleDuration: 5,
+    shieldDuration: 12,
     shieldBreakGrace: 0.7,
     pickupRadius: 15,
     pickupPadding: 6,
@@ -315,6 +367,12 @@ export interface Palette {
   foodShot?: boolean;
   /** All enemy snakes turn rainbow coloured (Garima). */
   rainbowEnemies?: boolean;
+  /** Suhana: loses 10% length every 5 seconds, with a stress animation. */
+  shrink?: boolean;
+  /** Suhana: spawns special "kota" balls she can eat for bonus score. */
+  kotaBalls?: boolean;
+  /** Suhana: plays the walk sound loop while moving. */
+  walkSound?: boolean;
 }
 
 /** Snake color options. The first entries are available from the start. */
@@ -329,6 +387,7 @@ export const SNAKE_PALETTES: Palette[] = [
   {
     id: 'suhana', name: 'Suhana', body: 0xe0a06a, bodyDark: 0x7a4a2c, head: 0xf2c08b, accent: 0x3b2418, eye: 0xffffff, unlockScore: 0,
     gradient: [0xf2c08b, 0xd9975f, 0x7a4a2c], face: './faces/suhana.png', unlockName: 'suhana',
+    shrink: true, kotaBalls: true, walkSound: true,
   },
   {
     id: 'garima', name: 'Garima', body: 0xd99a6c, bodyDark: 0x6b422a, head: 0xf3c9a3, accent: 0x4a2c1d, eye: 0xffffff, unlockScore: 0,
