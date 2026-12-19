@@ -12,7 +12,7 @@ import {
 } from '../config';
 import type { MatchResult } from '../world/Simulation';
 import type { MatchRecordOutcome, SaveData, Settings, VisualQuality } from '../storage/SaveManager';
-import { findPaletteById, isValidRoomCode, normalizeRoomCode, sanitizePlayerName, type LobbyState } from '../net/protocol';
+import { findPaletteById, generateRoomCode, isValidRoomCode, normalizeRoomCode, sanitizePlayerName, type LobbyState } from '../net/protocol';
 
 export type ScreenName = 'menu' | 'pause' | 'gameover' | 'settings' | 'lobby';
 
@@ -714,14 +714,23 @@ export class UIManager {
           this.showRoomError('Invalid room code.');
           return;
         }
-        // Room join/create logic simplified - code validation only.
+        // Add the joining player to the room if not already present.
+        const playerExists = room.players.some((p: { name: string }) => p.name === name);
+        if (!playerExists && room.players.length < ROOM_MAX_PLAYERS) {
+          room.players.push({ name, index: room.players.length });
+          try {
+            localStorage.setItem('room', JSON.stringify(room));
+          } catch {
+            // localStorage may be full or disabled.
+          }
+        }
       } else {
         this.showRoomError('Room not found.');
         return;
       }
     } else {
       // Create room: generate code and save to localStorage
-      const roomCode = code;
+      const roomCode = generateRoomCode();
       const room = {
         code: roomCode,
         hostName: name,
@@ -781,8 +790,7 @@ export class UIManager {
         tag.className = 'lobby-tag host';
         tag.textContent = 'Host';
         li.append(tag);
-      }
-      if (p.index === you) {
+      } else if (p.index === you) {
         const tag = document.createElement('span');
         tag.className = 'lobby-tag you';
         tag.textContent = 'You';
