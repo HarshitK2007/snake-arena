@@ -122,11 +122,6 @@
 
             <button id="btn-play" class="btn primary big" type="button">Play</button>
 
-            <div class="room-actions">
-              <button id="btn-create-room" class="btn room-btn" type="button">Create room</button>
-              <button id="btn-join-room" class="btn room-btn" type="button">Join room</button>
-            </div>
-            <p class="room-hint">Play with 5 players in a room. The host adds bots.</p>
 
             <div class="best-row">
               <span class="best-label">Best score</span>
@@ -141,32 +136,6 @@
               <span class="touch-hint">Touch and drag anywhere to steer · hold BOOST</span>
               <span class="powerup-hint">Grab glowing pickups: Speed, 2× Food, Shield, Invincible</span>
             </p>
-          </div>
-        </section>
-
-        <!-- ROOM LOBBY -->
-        <section id="screen-lobby" class="screen hidden">
-          <div class="panel lobby-panel">
-            <h2 class="panel-title">Room</h2>
-            <div class="room-code-row">
-              <span class="room-code-label">Room code</span>
-              <span id="lobby-code" class="room-code">-----</span>
-              <button id="btn-copy-code" class="btn small ghost" type="button" title="Copy room code">Copy</button>
-            </div>
-            <p id="lobby-status" class="lobby-status" aria-live="polite">Waiting for players…</p>
-            <ol id="lobby-players" class="lobby-players" aria-label="Players in room"></ol>
-            <div id="lobby-bots-row" class="enemy-row" role="group" aria-label="Bots">
-              <span class="enemy-label">Bots</span>
-              <div class="counter">
-                <button id="lobby-bots-minus" class="count-btn" type="button" aria-label="Fewer bots">−</button>
-                <span id="lobby-bots" class="count-value" aria-live="polite">12</span>
-                <button id="lobby-bots-plus" class="count-btn" type="button" aria-label="More bots">+</button>
-              </div>
-            </div>
-            <p id="lobby-total" class="lobby-total"></p>
-            <p id="lobby-wait-note" class="lobby-wait hidden">You are in the room. The host starts the match.</p>
-            <button id="btn-lobby-start" class="btn primary" type="button" disabled>Start match</button>
-            <button id="btn-lobby-leave" class="btn ghost" type="button">Leave room</button>
           </div>
         </section>
 
@@ -270,46 +239,6 @@
             <button id="btn-settings-back" class="btn primary" type="button">Back</button>
           </div>
         </section>
-      </div>
-
-      <!-- Create / join room dialog -->
-      <div id="room-modal" class="unlock-modal hidden" role="dialog" aria-modal="true" aria-labelledby="room-modal-title">
-        <div class="unlock-card room-card">
-          <h3 id="room-modal-title" class="unlock-title">Create room</h3>
-          <p id="room-modal-hint" class="unlock-hint">A room holds 5 players. Type your name first.</p>
-          <form id="room-form" class="unlock-form" autocomplete="off">
-            <input
-              id="room-name"
-              class="unlock-input"
-              type="text"
-              name="player-name"
-              placeholder="Your name"
-              maxlength="16"
-              autocomplete="off"
-              autocapitalize="words"
-              spellcheck="false"
-              aria-label="Your name"
-            />
-            <input
-              id="room-code"
-              class="unlock-input room-code-input hidden"
-              type="text"
-              name="room-code"
-              placeholder="Room code"
-              maxlength="8"
-              autocomplete="off"
-              autocapitalize="characters"
-              autocorrect="off"
-              spellcheck="false"
-              aria-label="Room code"
-            />
-            <p id="room-error" class="unlock-error hidden" role="alert"></p>
-            <div class="unlock-actions">
-              <button id="room-cancel" class="btn ghost" type="button">Cancel</button>
-              <button id="room-submit" class="btn primary" type="submit">Create room</button>
-            </div>
-          </form>
-        </div>
       </div>
 
       <!-- Secret name unlock for special face snakes -->

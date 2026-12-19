@@ -13,7 +13,7 @@ import type { SimEvent } from '../world/Simulation';
 import type { InputState } from '../input/InputManager';
 
 export interface SceneHost {
-  /** The world to draw: the local simulation, or the room mirror on clients. */
+  /** The world to draw. */
   getSim(): GameSim;
   readonly config: GameConfig;
   readonly perf: PerfMonitor;
@@ -34,7 +34,7 @@ export interface SceneHost {
   setHud(state: HudState): void;
   /** App-level reaction to simulation events (save, game over screen, audio...). */
   handleEvent(ev: SimEvent): void;
-  /** Called once per rendered frame (room host uses it to send snapshots). */
+  /** Called once per rendered frame. */
   onFrame?(dt: number): void;
 }
 
@@ -163,7 +163,7 @@ export class ArenaScene extends Phaser.Scene {
     cam.setBackgroundColor('#0b1220');
     // Bounds are a little larger than the arena so the camera can show a strip
     // of space outside the wall when the player is at the boundary.
-    // (set again in onMatchStarted: room arenas change size with snake count)
+    // (set again in onMatchStarted)
     const arena = this.host.getSim().arena;
     cam.setBounds(-CAM_OUTSIDE_MAX, -CAM_OUTSIDE_MAX, arena.width + 2 * CAM_OUTSIDE_MAX, arena.height + 2 * CAM_OUTSIDE_MAX);
 
@@ -205,7 +205,7 @@ export class ArenaScene extends Phaser.Scene {
       this.walkSoundOn = false;
       this.host.audio.setSuhanaWalk(false);
     }
-    // Room arenas scale with the snake count: update the camera bounds and grid.
+    // Update the camera bounds and grid.
     const cam = this.cameras.main;
     cam.setBounds(-CAM_OUTSIDE_MAX, -CAM_OUTSIDE_MAX, sim.arena.width + 2 * CAM_OUTSIDE_MAX, sim.arena.height + 2 * CAM_OUTSIDE_MAX);
     this.drawGrid();

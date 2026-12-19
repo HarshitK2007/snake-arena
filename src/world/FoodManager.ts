@@ -65,7 +65,7 @@ export class FoodManager {
     return this.data.length;
   }
 
-  /** Scale food population with the arena area (used by multiplayer rooms). */
+  /** Scale food population with the arena area. */
   setAreaScale(scale: number): void {
     this.areaScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
   }

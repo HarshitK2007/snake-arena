@@ -10,7 +10,7 @@ export class Arena {
     public height: number,
   ) {}
 
-  /** Change the arena size (multiplayer rooms scale it with the snake count). */
+  /** Change the arena size. */
   resize(width: number, height: number): void {
     this.width = width;
     this.height = height;

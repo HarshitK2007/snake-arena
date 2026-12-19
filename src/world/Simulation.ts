@@ -1,13 +1,11 @@
 import type { AbilityKind, DifficultyId, GameConfig, Palette, PersonalityId } from '../config';
 import {
-  arenaSizeForSnakes,
   BOT_NAMES,
   BOT_PALETTES,
   DIFFICULTY,
   ENEMY_COUNT_MAX,
   PERSONALITIES,
   PERSONALITY_ORDER,
-  ROOM_MAX_BOTS,
   SNAKE_PALETTES,
 } from '../config';
 import { AIController } from '../ai/AIController';
@@ -46,23 +44,12 @@ export type SimEvent =
   | { type: 'kota'; snakeId: number; isPlayer: boolean; x: number; y: number; score: number; multiplier: number; duration: number }
   | { type: 'gameover'; result: MatchResult };
 
-/** One human player in a multiplayer room (id = human index 0..4). */
-export interface HumanSpec {
-  id: number;
-  name: string;
-  palette: Palette;
-}
-
 export interface MatchOptions {
   difficulty: DifficultyId;
   seed: number;
   playerPalette?: Palette;
   /** Number of enemies for this match (defaults to config.bots.count). */
   botCount?: number;
-  /** Multiplayer human roster. When omitted there is one human: the local player. */
-  humans?: HumanSpec[];
-  /** Square arena side length (multiplayer room). When omitted the arena keeps its size. */
-  arenaSize?: number;
   /** Game duration in seconds. */
   duration?: number;
 }
@@ -243,10 +230,8 @@ export class Simulation implements AISensor {
     this.slotById.clear();
 
     // --- Humans (single player: just the local player) ---
-    const humanSpecs: HumanSpec[] =
-      options.humans && options.humans.length > 0
-        ? options.humans.slice().sort((a, b) => a.id - b.id)
-        : [{ id: 0, name: 'You', palette: options.playerPalette ?? this.player.palette }];
+    const humanSpecs: { id: number; name: string; palette: Palette }[] =
+      [{ id: 0, name: 'You', palette: options.playerPalette ?? this.player.palette }];
     const humanSnakes: Snake[] = [];
     for (let i = 0; i < humanSpecs.length; i++) {
       const spec = humanSpecs[i];
@@ -268,14 +253,7 @@ export class Simulation implements AISensor {
 
     // --- Build bot roster with randomized personalities and palettes ---
     const requested = options.botCount ?? cfg.bots.count;
-    const maxBots = options.humans ? ROOM_MAX_BOTS : ENEMY_COUNT_MAX;
-    const count = Math.max(0, Math.min(maxBots, Math.floor(requested)));
-
-    // Room arenas scale with the total snake count (and food density follows).
-    let arenaSize = options.arenaSize ?? 0;
-    if (!arenaSize && options.humans) arenaSize = arenaSizeForSnakes(this.humanCount + count);
-    if (arenaSize > 0) this.arena.resize(arenaSize, arenaSize);
-    this.food.setAreaScale(options.humans || options.arenaSize ? (this.arena.width * this.arena.height) / (3000 * 3000) : 1);
+    const count = Math.max(0, Math.min(ENEMY_COUNT_MAX, Math.floor(requested)));
 
     const personalities: PersonalityId[] = [];
     for (let i = 0; i < count; i++) personalities.push(PERSONALITY_ORDER[i % PERSONALITY_ORDER.length]);
@@ -953,8 +931,7 @@ export class Simulation implements AISensor {
       if (this.gameDuration > 0) {
         // Don't end the game; respawn will happen automatically.
       } else {
-        // Single player: the match ends at once. In a room the round continues
-        // while another human (not an undying god snake) is still alive.
+        // Single player: the match ends at once.
         const otherHumanAlive = this.humans.some((h) => h !== snake && h.alive && !h.isGod);
         if (this.humanCount <= 1 || !otherHumanAlive) {
           this.state = 'over';
@@ -975,7 +952,7 @@ export class Simulation implements AISensor {
     return this.scoreOf(this.player);
   }
 
-  /** Score for any snake (used by headless AI simulations and rooms). */
+  /** Score for any snake. */
   scoreOf(snake: Snake): number {
     return Math.floor(
       snake.stats.growthCollected * this.config.scoring.scorePerGrowth +

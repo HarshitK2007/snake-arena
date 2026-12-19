@@ -178,25 +178,6 @@ export const ENEMY_COUNT_MIN = 4;
 export const ENEMY_COUNT_MAX = 24;
 export const ENEMY_COUNT_DEFAULT = 12;
 
-/** Multiplayer room limits. A room needs all 5 human players to start. */
-export const ROOM_MAX_PLAYERS = 5;
-export const ROOM_MIN_PLAYERS = 5;
-export const ROOM_MAX_BOTS = 20;
-export const ROOM_MIN_SNAKES = 5;
-export const ROOM_MAX_SNAKES = 25;
-export const ROOM_DEFAULT_BOTS = 12;
-
-/**
- * Arena side length (square) for a given number of snakes in a room (5..25).
- * Keeps the same snake density as the single-player game (13 snakes in a
- * 3000 x 3000 arena), rounded to the 150 unit grid.
- */
-export function arenaSizeForSnakes(snakeCount: number): number {
-  const n = Math.min(ROOM_MAX_SNAKES, Math.max(ROOM_MIN_SNAKES, snakeCount));
-  const side = 3000 * Math.sqrt(n / 13);
-  return Math.max(1500, Math.round(side / 150) * 150);
-}
-
 export const DEFAULT_CONFIG: GameConfig = {
   // Compact arena: 3000 x 3000 (was 4000) so action is denser.
   world: { width: 3000, height: 3000, gridSize: 150 },
