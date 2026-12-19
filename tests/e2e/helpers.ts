@@ -2,6 +2,7 @@ import { expect, type CDPSession, type Page } from '@playwright/test';
 
 export interface GameState {
   screen: string | null;
+  skin: string;
   simState: string;
   difficulty: string;
   score: number;

@@ -1,4 +1,4 @@
-import type { AbilityKind, DifficultyId } from '../config';
+import type { AbilityKind, DifficultyId, Palette } from '../config';
 import { ABILITY_LABELS, ABILITY_ORDER, ENEMY_COUNT_MAX, ENEMY_COUNT_MIN, SNAKE_PALETTES } from '../config';
 import type { MatchResult } from '../world/Simulation';
 import type { MatchRecordOutcome, SaveData, Settings, VisualQuality } from '../storage/SaveManager';
@@ -19,8 +19,12 @@ export interface UIActions {
   onRestartFromGameOver: () => void;
   onSettingsChange: (patch: Partial<Settings>) => void;
   onSelectSkin: (id: string) => void;
+  /** Try to unlock a special face skin with the entered name. Returns true when it unlocked. */
+  onUnlockSpecialSkin: (id: string, name: string) => boolean;
   onUiSound: () => void;
 }
+
+const hex = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
 
 const DIFFICULTY_HINTS: Record<DifficultyId, string> = {
   easy: 'Relaxed rivals. Learn the ropes.',
@@ -41,6 +45,8 @@ export interface HudLeader {
   length: number;
   /** CSS colour (#rrggbb) from the snake palette. */
   color: string;
+  /** CSS gradient for the dot of special face snakes. */
+  gradient?: string;
   you: boolean;
 }
 
@@ -108,6 +114,18 @@ export class UIManager {
   private readonly diffBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.diff-btn'));
   private readonly leaderList = $<HTMLOListElement>('leaderboard');
   private readonly fullscreenBtn = $<HTMLButtonElement>('btn-fullscreen');
+  private readonly unlockModal = $<HTMLDivElement>('unlock-modal');
+  private readonly unlockCard = $<HTMLDivElement>('unlock-card');
+  private readonly unlockFace = $<HTMLImageElement>('unlock-face');
+  private readonly unlockTitle = $('unlock-title');
+  private readonly unlockForm = $<HTMLFormElement>('unlock-form');
+  private readonly unlockInput = $<HTMLInputElement>('unlock-input');
+  private readonly unlockError = $('unlock-error');
+  private readonly unlockCancel = $<HTMLButtonElement>('unlock-cancel');
+  private readonly unlockFx = $<HTMLDivElement>('unlock-fx');
+  private pendingUnlock: Palette | null = null;
+  private unlockTimer = 0;
+  private unlocking = false;
 
   private currentScreen: ScreenName | null = null;
   private settingsReturn: ScreenName = 'menu';
@@ -160,6 +178,28 @@ export class UIManager {
     });
 
     this.setupFullscreen();
+
+    // Secret name unlock for special face snakes.
+    this.unlockForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.submitUnlock();
+    });
+    this.unlockCancel.addEventListener('click', () => {
+      this.actions.onUiSound();
+      this.closeUnlock();
+    });
+    this.unlockModal.addEventListener('click', (e) => {
+      if (e.target === this.unlockModal) {
+        this.actions.onUiSound();
+        this.closeUnlock();
+      }
+    });
+    this.unlockModal.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.closeUnlock();
+      }
+    });
 
     // Settings controls fire on change (no click sound needed).
     this.setSound.addEventListener('change', () => this.actions.onSettingsChange({ soundOn: this.setSound.checked }));
@@ -307,29 +347,115 @@ export class UIManager {
     this.skinsWrap.replaceChildren();
     for (const palette of SNAKE_PALETTES) {
       const unlocked = data.unlockedSkins.includes(palette.id);
+      const special = Boolean(palette.unlockName);
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `skin-btn${palette.id === data.selectedSkin ? ' selected' : ''}${unlocked ? '' : ' locked'}`;
+      btn.className = `skin-btn${special ? ' special' : ''}${palette.id === data.selectedSkin ? ' selected' : ''}${unlocked ? '' : ' locked'}`;
       btn.dataset.skin = palette.id;
-      btn.setAttribute(
-        'aria-label',
-        unlocked ? `${palette.name} snake color` : `${palette.name} - locked until score ${palette.unlockScore}`,
-      );
-      btn.title = unlocked ? palette.name : `${palette.name} (reach score ${palette.unlockScore})`;
-      const swatch = document.createElement('span');
-      swatch.className = 'swatch';
-      swatch.style.background = `#${palette.body.toString(16).padStart(6, '0')}`;
-      btn.appendChild(swatch);
+      const lockText = special ? 'enter the secret name to unlock' : `locked until score ${palette.unlockScore}`;
+      btn.setAttribute('aria-label', unlocked ? `${palette.name} snake` : `${palette.name} - ${lockText}`);
+      btn.title = unlocked ? palette.name : `${palette.name} (${lockText})`;
+      if (special && palette.face) {
+        const img = document.createElement('img');
+        img.className = 'skin-face';
+        img.src = palette.face;
+        img.alt = '';
+        img.draggable = false;
+        btn.appendChild(img);
+      } else {
+        const swatch = document.createElement('span');
+        swatch.className = 'swatch';
+        swatch.style.background = palette.gradient
+          ? `linear-gradient(135deg, ${palette.gradient.map(hex).join(', ')})`
+          : hex(palette.body);
+        btn.appendChild(swatch);
+      }
       btn.addEventListener('click', () => {
         this.actions.onUiSound();
         if (!unlocked) {
-          this.showToast(`Reach a best score of ${palette.unlockScore} to unlock ${palette.name}`);
+          if (special) this.openUnlock(palette);
+          else this.showToast(`Reach a best score of ${palette.unlockScore} to unlock ${palette.name}`);
           return;
         }
         this.actions.onSelectSkin(palette.id);
       });
       this.skinsWrap.appendChild(btn);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Secret name unlock (special face snakes)
+  // ---------------------------------------------------------------------------
+
+  private openUnlock(palette: Palette): void {
+    this.pendingUnlock = palette;
+    this.unlocking = false;
+    window.clearTimeout(this.unlockTimer);
+    this.unlockFace.src = palette.face ?? '';
+    this.unlockFace.alt = `${palette.name} face`;
+    this.unlockTitle.textContent = `Unlock ${palette.name}`;
+    this.unlockInput.value = '';
+    this.unlockError.classList.add('hidden');
+    this.unlockCard.classList.remove('unlocked', 'shake');
+    this.unlockFx.replaceChildren();
+    this.unlockModal.classList.remove('unlocked');
+    this.unlockModal.classList.remove('hidden');
+    this.unlockInput.focus();
+  }
+
+  private closeUnlock(): void {
+    if (this.unlocking) return;
+    window.clearTimeout(this.unlockTimer);
+    this.unlockModal.classList.add('hidden');
+    this.unlockModal.classList.remove('unlocked');
+    this.unlockCard.classList.remove('unlocked', 'shake');
+    this.unlockFx.replaceChildren();
+    this.pendingUnlock = null;
+  }
+
+  private submitUnlock(): void {
+    if (this.unlocking || !this.pendingUnlock) return;
+    const palette = this.pendingUnlock;
+    this.actions.onUiSound();
+    const ok = this.actions.onUnlockSpecialSkin(palette.id, this.unlockInput.value);
+    if (!ok) {
+      this.unlockError.classList.remove('hidden');
+      this.unlockCard.classList.remove('shake');
+      void this.unlockCard.offsetWidth; // restart the shake animation
+      this.unlockCard.classList.add('shake');
+      this.unlockInput.focus();
+      this.unlockInput.select();
+      return;
+    }
+    this.unlockError.classList.add('hidden');
+    this.playUnlockAnimation(palette);
+  }
+
+  /** Celebration after the right name: card glow, face spin and confetti. */
+  private playUnlockAnimation(palette: Palette): void {
+    this.unlocking = true;
+    this.unlockModal.classList.add('unlocked');
+    this.unlockCard.classList.add('unlocked');
+    const stops = palette.gradient ?? [palette.body, palette.head];
+    const colors = [...stops, 0xffffff, 0xfde047].map(hex);
+    const pieces: HTMLElement[] = [];
+    for (let i = 0; i < 30; i++) {
+      const piece = document.createElement('span');
+      const angle = (Math.PI * 2 * i) / 30 + Math.random() * 0.3;
+      const dist = 120 + Math.random() * 150;
+      piece.style.background = colors[i % colors.length];
+      piece.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
+      piece.style.setProperty('--dy', `${Math.sin(angle) * dist + 60}px`);
+      piece.style.setProperty('--rot', `${Math.round(Math.random() * 720 - 360)}deg`);
+      piece.style.animationDelay = `${Math.random() * 0.12}s`;
+      pieces.push(piece);
+    }
+    this.unlockFx.replaceChildren(...pieces);
+    this.showToast(`${palette.name} unlocked!`, undefined, undefined, 2600);
+    this.unlockTimer = window.setTimeout(() => {
+      this.unlocking = false;
+      this.closeUnlock();
+    }, 1500);
   }
 
   private refreshSettingsView(settings: Settings): void {
@@ -404,7 +530,7 @@ export class UIManager {
 
   /** Top 5 list: rank order, colour dot, name ("You" for the player) and length. */
   private updateLeaderboard(leaders: HudLeader[]): void {
-    const key = leaders.map((x) => `${x.id}:${x.name}:${x.length}:${x.color}:${x.you ? 1 : 0}`).join('|');
+    const key = leaders.map((x) => `${x.id}:${x.name}:${x.length}:${x.color}:${x.gradient ?? ''}:${x.you ? 1 : 0}`).join('|');
     if (key === this.lastHud.leaders) return;
     this.lastHud.leaders = key;
     const rows: HTMLLIElement[] = [];
@@ -413,7 +539,7 @@ export class UIManager {
       if (e.you) li.className = 'you';
       const dot = document.createElement('span');
       dot.className = 'lb-dot';
-      dot.style.background = e.color;
+      dot.style.background = e.gradient ?? e.color;
       const name = document.createElement('span');
       name.className = 'lb-name';
       name.textContent = e.name;

@@ -41,6 +41,7 @@ Active abilities are shown as chips with a countdown under the HUD. Uncollected 
 - Main menu, HUD, minimap (nearby enemies only), pause, game-over screen with new-record badge, settings.
 - Transparent top-5 leaderboard in the top-right corner: the five longest living snakes, longest first. Your row says **You**; other snakes show their own colour and name.
 - **Fullscreen button** in the HUD on handheld (touch) devices, next to Pause, where the browser supports fullscreen. Tap it to enter fullscreen, tap again to exit.
+- **Three special face snakes** (Suhana, Garima, Jiya): free to unlock, but each one asks for a secret name (type `suhana`, `garima` or `jiya`; case does not matter). The right name plays a short unlock animation and selects the snake. Each snake has a colour gradient taken from its photo and its face as the head. With one of these snakes the leaderboard shows that name instead of **You**.
 - Local WebAudio sound effects (no audio files) and optional vibration.
 - Versioned, validated LocalStorage save with corruption recovery and an in-memory fallback.
 - PWA: web manifest, icons, generated service worker with a content-hash cache version and a safe update prompt.

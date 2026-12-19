@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ABILITY_COLORS, type GameConfig } from '../config';
+import { ABILITY_COLORS, type GameConfig, type Palette } from '../config';
 import { clamp, damp } from '../core/math';
 import type { PerfMonitor } from '../perf/PerfMonitor';
 import { MinimapRenderer } from '../render/MinimapRenderer';
@@ -59,6 +59,31 @@ const CAM_OUTSIDE_MAX = 140;
 /** Share of the half-view kept outside the wall when the player is at the boundary. */
 const CAM_OUTSIDE_FRAC = 0.2;
 
+const hexColor = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
+
+function lerpColor(a: number, b: number, t: number): number {
+  const ar = (a >> 16) & 255;
+  const ag = (a >> 8) & 255;
+  const ab = a & 255;
+  const br = (b >> 16) & 255;
+  const bg = (b >> 8) & 255;
+  const bb = b & 255;
+  return (
+    (Math.round(ar + (br - ar) * t) << 16) |
+    (Math.round(ag + (bg - ag) * t) << 8) |
+    Math.round(ab + (bb - ab) * t)
+  );
+}
+
+/** Colour on a multi-stop gradient at t in 0..1. */
+function gradientAt(stops: number[], t: number): number {
+  if (t <= 0) return stops[0];
+  if (t >= 1) return stops[stops.length - 1];
+  const f = t * (stops.length - 1);
+  const i = Math.floor(f);
+  return lerpColor(stops[i], stops[i + 1], f - i);
+}
+
 /**
  * Phaser scene: fixed-timestep simulation driver + world renderer + camera.
  * The simulation runs at 60 Hz regardless of the render frame rate; the
@@ -91,6 +116,10 @@ export class ArenaScene extends Phaser.Scene {
   private readonly bodyX: number[] = [];
   private readonly bodyY: number[] = [];
   private readonly tmpPoint: TrailPoint = { x: 0, y: 0 };
+  /** Head face images for special face skins, one sprite per texture key. */
+  private readonly faceSprites = new Map<string, Phaser.GameObjects.Image>();
+  private readonly shownFaces = new Set<string>();
+  private readonly requestedFaces = new Set<string>();
   private minimap: MinimapRenderer | null = null;
 
   constructor(private readonly host: SceneHost) {
@@ -146,6 +175,8 @@ export class ArenaScene extends Phaser.Scene {
     this.minimapTimer = 0;
     for (const p of this.particles) p.active = false;
     this.rings.length = 0;
+    for (const img of this.faceSprites.values()) img.setVisible(false);
+    this.shownFaces.clear();
     if (this.fxGfx) this.fxGfx.clear();
     if (this.powerGfx) this.powerGfx.clear();
   }
@@ -481,6 +512,7 @@ export class ArenaScene extends Phaser.Scene {
   private drawSnakes(vx0: number, vy0: number, vx1: number, vy1: number, quality: VisualQuality): void {
     const g = this.snakeGfx;
     g.clear();
+    this.shownFaces.clear();
     const sim = this.host.sim;
     const spacing = quality === 'low' ? 8 : 5;
     const bxs = this.bodyX;
@@ -511,6 +543,8 @@ export class ArenaScene extends Phaser.Scene {
       const pal = s.palette;
       // Invincible snakes turn into a see-through ghost.
       const ghost = s.isInvincible;
+      // Special face skins use a gradient body from head to tail.
+      const grad = pal.gradient && pal.gradient.length >= 2 ? pal.gradient : null;
 
       // Player outline: a light rim makes the player easy to pick out.
       if (s.isPlayer) {
@@ -519,40 +553,60 @@ export class ArenaScene extends Phaser.Scene {
       }
 
       // Body.
-      g.fillStyle(pal.body, ghost ? 0.45 : 1);
-      for (let i = count - 1; i >= 0; i--) g.fillCircle(bxs[i], bys[i], r);
-
-      // Darker belly stripe for a bit of texture.
-      if (quality !== 'low') {
-        g.fillStyle(pal.bodyDark, ghost ? 0.25 : 0.55);
-        for (let i = 2; i < count; i += 3) g.fillCircle(bxs[i], bys[i], r * 0.48);
+      if (grad) {
+        const span = Math.max(1, count - 1);
+        for (let i = count - 1; i >= 0; i--) {
+          g.fillStyle(gradientAt(grad, i / span), ghost ? 0.45 : 1);
+          g.fillCircle(bxs[i], bys[i], r);
+        }
+      } else {
+        g.fillStyle(pal.body, ghost ? 0.45 : 1);
+        for (let i = count - 1; i >= 0; i--) g.fillCircle(bxs[i], bys[i], r);
+        // Darker belly stripe for a bit of texture.
+        if (quality !== 'low') {
+          g.fillStyle(pal.bodyDark, ghost ? 0.25 : 0.55);
+          for (let i = 2; i < count; i += 3) g.fillCircle(bxs[i], bys[i], r * 0.48);
+        }
       }
 
       // Head.
       const hx = s.x;
       const hy = s.y;
-      g.fillStyle(pal.head, ghost ? 0.6 : 1);
+      g.fillStyle(grad ? grad[0] : pal.head, ghost ? 0.6 : 1);
       g.fillCircle(hx, hy, r * 1.14);
       if (s.isPlayer) {
         g.lineStyle(2.4, 0xf8fafc, ghost ? 0.45 : 0.95);
         g.strokeCircle(hx, hy, r * 1.14 + 1.8);
       }
 
-      // Eyes: two white circles with pupils, placed forward and to each side.
-      const fx = Math.cos(s.angle);
-      const fy = Math.sin(s.angle);
-      const px = -fy;
-      const py = fx;
-      const eyeF = r * 0.52;
-      const eyeS = r * 0.52;
-      const eyeR = Math.max(2.2, r * 0.35);
-      for (let side = -1; side <= 1; side += 2) {
-        const ex = hx + fx * eyeF + px * eyeS * side;
-        const ey = hy + fy * eyeF + py * eyeS * side;
-        g.fillStyle(pal.eye, 1);
-        g.fillCircle(ex, ey, eyeR);
-        g.fillStyle(0x0b1220, 1);
-        g.fillCircle(ex + fx * eyeR * 0.35, ey + fy * eyeR * 0.35, eyeR * 0.52);
+      const faceKey = pal.face ? `face-${pal.id}` : null;
+      const face = faceKey ? this.ensureFaceSprite(faceKey, pal) : null;
+      if (face) {
+        // The face photo is the head of the snake; no drawn eyes needed.
+        const size = r * 3.4;
+        face
+          .setPosition(hx, hy)
+          .setDisplaySize(size, size)
+          .setAlpha(ghost ? 0.45 : 1)
+          .setVisible(true);
+        this.shownFaces.add(faceKey as string);
+      } else {
+        // Eyes: two white circles with pupils, placed forward and to each side.
+        const fx = Math.cos(s.angle);
+        const fy = Math.sin(s.angle);
+        const px = -fy;
+        const py = fx;
+        const eyeF = r * 0.52;
+        const eyeS = r * 0.52;
+        const eyeR = Math.max(2.2, r * 0.35);
+        for (let side = -1; side <= 1; side += 2) {
+          const ex = hx + fx * eyeF + px * eyeS * side;
+          const ey = hy + fy * eyeF + py * eyeS * side;
+          g.fillStyle(pal.eye, 1);
+          g.fillCircle(ex, ey, eyeR);
+          g.fillStyle(0x0b1220, 1);
+          g.fillCircle(ex + fx * eyeR * 0.35, ey + fy * eyeR * 0.35, eyeR * 0.52);
+        }
       }
 
       // Ability rings around the head.
@@ -577,6 +631,31 @@ export class ArenaScene extends Phaser.Scene {
         g.strokeCircle(hx, hy, ring);
       }
     }
+    // Hide face sprites for snakes that are dead or off screen.
+    for (const [key, img] of this.faceSprites) {
+      if (!this.shownFaces.has(key)) img.setVisible(false);
+    }
+  }
+
+  /** Face photos load on demand (only when a face snake is on screen). */
+  private ensureFaceSprite(key: string, palette: Palette): Phaser.GameObjects.Image | null {
+    if (!this.textures.exists(key)) {
+      if (!this.requestedFaces.has(key) && palette.face) {
+        this.requestedFaces.add(key);
+        const photo = new Image();
+        photo.onload = () => {
+          if (!this.textures.exists(key)) this.textures.addImage(key, photo);
+        };
+        photo.src = palette.face;
+      }
+      return null;
+    }
+    let img = this.faceSprites.get(key);
+    if (!img) {
+      img = this.add.image(0, 0, key).setDepth(2.5).setVisible(false);
+      this.faceSprites.set(key, img);
+    }
+    return img;
   }
 
   private drawFx(dt: number): void {
@@ -657,18 +736,24 @@ export class ArenaScene extends Phaser.Scene {
     }
   }
 
-  /** The five longest living snakes, longest first. The player is shown as "You". */
+  /**
+   * The five longest living snakes, longest first. The player is shown as "You",
+   * or by the skin name when a special face snake is selected.
+   */
   private topLeaders(): HudLeader[] {
     const alive = this.host.sim.snakes.filter((s) => s.alive);
     alive.sort((a, b) => b.length - a.length);
     const out: HudLeader[] = [];
     for (let i = 0; i < alive.length && i < LEADERBOARD_SIZE; i++) {
       const s = alive[i];
+      const pal = s.palette;
+      const special = Boolean(pal.face);
       out.push({
         id: s.id,
-        name: s.isPlayer ? 'You' : s.name,
+        name: s.isPlayer ? (special ? pal.name : 'You') : s.name,
         length: Math.floor(s.length),
-        color: `#${s.palette.body.toString(16).padStart(6, '0')}`,
+        color: hexColor(pal.body),
+        gradient: pal.gradient ? `linear-gradient(135deg, ${pal.gradient.map(hexColor).join(', ')})` : undefined,
         you: s.isPlayer,
       });
     }

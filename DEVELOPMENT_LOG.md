@@ -119,6 +119,18 @@ Date: 2026-12-18. Environment: Windows, Bun 1.4.2, no system Node/npm. Playwrigh
 - Tests: desktop Playwright test (button hidden on desktop, 5 rows, sorted by length, every row has a snake colour, alpha between 0.1 and 0.6, box at the top right, after 8 bots are removed the player row shows "You"); mobile portrait and landscape tests (leaderboard inside the viewport and clear of boost, minimap, pause, stats and fullscreen buttons, in the right half above the boost button; fullscreen button enters fullscreen with the exit icon and leaves again). One test bug fixed: `/on/` matched "icon-btn", now checks the class list.
 - Results: `tsc` clean; Vitest 104/104; Playwright **34/34** pass (desktop 15, portrait 10, landscape 9). Screenshots of gameplay with the leaderboard (desktop, portrait, landscape, left-handed) and the fullscreen button inspected.
 
+## Phase 18 — Special face snakes
+
+- Request: three special snakes from three photos (Suhana, Garima, Jiya). Each is free to unlock but asks for a name; it unlocks only with the matching name (case does not matter). The body uses a colour gradient from the photo, the head uses the cropped face, unlocking plays an animation, and the leaderboard shows that name instead of "You".
+- Faces: the three photos were cropped around the face and saved as 160 × 160 round PNGs with a coloured ring in `public/faces/` (`suhana.png`, `garima.png`, `jiya.png`). The originals stay out of the build.
+- `src/config.ts`: `Palette` gets optional `gradient`, `face` and `unlockName`; `SNAKE_PALETTES` gets three new entries (Suhana amber/caramel, Garima peach/brown, Jiya tan/foliage green).
+- `SaveManager`: special skins start locked and are never unlocked by score (`unlockScore` loop skips them). New `unlockSpecialSkin(id, name)` compares the trimmed name in lower case, saves and selects the skin on success. Old saves stay valid.
+- Menu: locked special skins open a name dialog (`#unlock-modal`) with the face, an input field and Unlock / Cancel. A wrong name shows an error and shakes the card. A right name glows the card, spins the face and throws 30 gradient confetti pieces for 1.5 s, then closes and shows a toast. Special buttons show the face picture in the colour picker.
+- Game: `ArenaScene` draws gradient bodies for special skins (colour per body segment from head to tail), loads the face photo on demand (no startup delay) and draws it as the head (no drawn eyes). The leaderboard uses the gradient for the dot and the skin name ("Suhana", "Garima", "Jiya") for the player row instead of "You".
+- Tests: unit test for the name check (wrong names, case, spaces, no score unlock, saved selection); desktop Playwright test (3 locked face skins, wrong name rejected with error, "  SUHANA " unlocks with animation and selects, Garima and Jiya unlock too, leaderboard row shows "Suhana"). Three older flaky e2e checks stabilised: mouse steering starts the snake in the arena centre (a near-wall spawn made the boundary camera move the aim point); the play-again score check allows food eaten right at spawn; the boost release check no longer fails when food adds growth.
+- Fixed a startup slowdown: loading the face photos through the Phaser loader at scene create delayed the first frames and broke timing-based tests; photos now load on demand with `textures.addImage`.
+- Results: `tsc` clean; Vitest **105/105** pass; Playwright **35/35** pass (desktop 16, portrait 10, landscape 9). Screenshots of the menu with face skins, the unlock animation, the Suhana snake in play and the leaderboard with "Suhana" inspected. Not tried on a real phone.
+
 ## Blockers / not verified
 
 - Real Android / iOS device testing.

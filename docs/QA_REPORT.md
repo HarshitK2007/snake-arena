@@ -8,11 +8,11 @@ workspace. Nothing is copied from an expected result.
 | Suite | Command | Result |
 |---|---|---|
 | Typecheck | `bun x tsc --noEmit` | pass, 0 errors |
-| Unit + integration + AI (Vitest) | `bun run test` | **6 files, 104 tests, all pass** |
-| Browser: desktop (Playwright, Edge) | `bun x playwright test --project=desktop` | **15 passed** (14 desktop specs incl. abilities, enemy counter and leaderboard + offline PWA) |
+| Unit + integration + AI (Vitest) | `bun run test` | **6 files, 105 tests, all pass** |
+| Browser: desktop (Playwright, Edge) | `bun x playwright test --project=desktop` | **16 passed** (15 desktop specs incl. abilities, enemy counter, leaderboard and special face snakes + offline PWA) |
 | Browser: mobile portrait 390 × 844 | `bun x playwright test --project=mobile-portrait` | **10 passed** (9 touch/layout specs incl. boundary camera and fullscreen + offline PWA) |
 | Browser: mobile landscape 844 × 390 | `bun x playwright test --project=mobile-landscape` | **9 passed** |
-| Production build | `bun run build` | pass; `dist/sw.js` generated with 9 precached entries |
+| Production build | `bun run build` | pass; `dist/sw.js` generated with 12 precached entries (includes the three face photos) |
 | Stress / endurance | `bun run scripts/stress-test.ts` | pass; numbers in [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) |
 | Autopilot play test | `bun run scripts/play-test.ts` | PASSED (40 s, 2 matches, 1 death, score 161, no console errors) |
 | AI metrics | `bun run scripts/ai-metrics.ts <easy\|normal\|hard> 60 3` | see below |
@@ -24,7 +24,7 @@ All browser tests run against the production build (`vite preview`) in Microsoft
 **Unit (`tests/unit`)**
 - Snake: continuous movement, turn-rate limit (no instant 180° turns), joystick release keeps heading, unstable zero input, trail sampling spacing, initial body length behind the spawn point, growth curve, soft/hard length limits, boost speed 1.5×, boost consumes length and stops at minimum length, boost drop food.
 - Food: spawn inside arena, not inside bodies, population cap, pooling reuse, collection and growth values, death drops capped, boost drops.
-- Save: defaults, versioned format, validation and clamping of bad values, corruption recovery, storage-unavailable fallback, match record stats, skin unlocking, settings persistence, enemy count (default 12, clamped to 4..24, saved, bad stored values repaired).
+- Save: defaults, versioned format, validation and clamping of bad values, corruption recovery, storage-unavailable fallback, match record stats, skin unlocking, settings persistence, enemy count (default 12, clamped to 4..24, saved, bad stored values repaired). Special face skins: start locked, never unlocked by score, unlock only with the right name (wrong name, empty name and normal skin id fail; case and outer spaces ignored), the unlocked skin is selected and stays saved.
 
 **Abilities (`tests/integration/abilities.test.ts`)**
 - Config: 3000 arena, 200 / 300 speed, 340°/s turn, 1200 food target.
@@ -54,8 +54,9 @@ All browser tests run against the production build (`vite preview`) in Microsoft
 - Desktop: menu render and WebGL renderer, enemy counter (default 12, + to 14, saved across reload, match starts with 14 bots, − works from the pause menu, stops at 24 and 4 with disabled buttons), difficulty selection saved across reload, match start (12 bots, 600+ food, 3+ pickups, live HUD), WASD steering in all four directions, arrow keys, Space boost consuming length with boost meter, mouse steering, Esc pause freezing `simTime`, resume, pause-button to main menu, game over results, new-best badge, saved record, play again, settings persistence and immediate effects (sound/vibration/minimap/left-handed/sensitivity/quality), no page scroll, no console errors, abilities (chips hidden at start, all four chips shown with countdowns when granted, faster distance with Speed, shield breaks once at the wall with grace time, second wall hit after grace is lethal, invincible keeps the snake alive at the wall).
 - Mobile portrait and landscape: boundary camera (player at screen middle in the open field; at the left wall and the top wall the camera shifts so the view shows 10–140 world units outside the wall, the wall and a strip outside it are on screen, the snake stays inside the wall and off the screen middle), menu fits viewport, Play tappable, HUD/minimap/pause/boost inside viewport and not overlapping, floating joystick follows the touch and steers (dead zone keeps heading), release hides it, multi-touch (finger 1 steers while finger 2 holds BOOST, length decreases, releasing BOOST stops boost while steering continues), rotation during play keeps the run and layout, left-handed layout mirrors controls, touch pause/resume/game over/play again, no page scroll.
 - Leaderboard (desktop, and inside the mobile layout test): 5 rows sorted by length, each row has a snake colour dot and coloured name, the box is see-through (alpha 0.1–0.6) in the top-right area; when 8 bots are removed the player row appears as **You**. Mobile: the leaderboard is inside the viewport and does not overlap the boost button, minimap, pause, fullscreen button or stats.
+- Special face snakes (desktop): three face buttons exist and start locked; a wrong name shows an error and does not unlock; the right name in upper case with spaces (`  SUHANA `) plays the unlock animation (unlocked class, 30 confetti pieces), closes the dialog, marks the button unlocked and selects Suhana (saved in LocalStorage); Garima and Jiya unlock with their own names; a match with Suhana shows the Suhana snake in play and the leaderboard player row reads **Suhana** (not "You").
 - Fullscreen (portrait and landscape): the fullscreen button is visible on touch devices and hidden on desktop; tapping enters fullscreen (exit icon and label), tapping again exits.
-- Offline PWA (desktop and portrait): service worker activates and controls the page, versioned cache holds ≥ 6 of the 9 precached entries, manifest and icon reachable, with the network cut: reload shows the menu, a match runs and plays, the result and settings are saved to LocalStorage, a further offline reload shows the best score and the saved setting, and a fresh offline navigation opens the menu.
+- Offline PWA (desktop and portrait): service worker activates and controls the page, versioned cache holds ≥ 6 of the 12 precached entries, manifest and icon reachable, with the network cut: reload shows the menu, a match runs and plays, the result and settings are saved to LocalStorage, a further offline reload shows the best score and the saved setting, and a fresh offline navigation opens the menu.
 
 ## Bugs found and fixed during development
 
@@ -71,6 +72,9 @@ All browser tests run against the production build (`vite preview`) in Microsoft
 10. Duplicate `debugGoal` getter in `AIController` (typecheck error) — removed the extra one.
 11. Play-test autopilot used short look-ahead (150 units) and died before the pause/rotation checks at the new speed — steering now scores candidate headings by free road with predicted enemy heads; rotation window uses invincibility; pause check waits for a running match.
 12. Flaky abilities e2e test: the snake could hit a wall in the frame when invincibility ended — the test now steers to the arena centre while it waits for invincibility to end.
+13. Loading the face photos in the Phaser preload/loader delayed the first gameplay frames (timing-based tests failed) — photos now load on demand with the browser image loader and `textures.addImage`, so the scene starts with no extra delay.
+14. Flaky mouse steering e2e test: a spawn near a wall made the boundary camera shift, so the player was not at the cursor aim centre — the test now starts the snake in the arena centre (with normal input, not forced input).
+15. Two older tight assertions flaked when random food sat at the spawn point: after "Play again" the fresh score could be 2 instead of 0, and after releasing boost the length could grow by food — the tests now check that the score is far below the old run and that length no longer drains after release.
 
 ## AI metrics (3000 arena, 200 / 300 speed, pickups on, 60 s, seeds 101/202/303, bots only)
 

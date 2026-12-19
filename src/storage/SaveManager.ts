@@ -76,7 +76,8 @@ export function defaultSaveData(): SaveData {
     enemyCount: ENEMY_COUNT_DEFAULT,
     settings: defaultSettings(),
     selectedSkin: SNAKE_PALETTES[0].id,
-    unlockedSkins: SNAKE_PALETTES.filter((p) => p.unlockScore <= 0).map((p) => p.id),
+    // Special face skins start locked: they need their secret name.
+    unlockedSkins: SNAKE_PALETTES.filter((p) => !p.unlockName && p.unlockScore <= 0).map((p) => p.id),
   };
 }
 
@@ -119,9 +120,9 @@ export function sanitizeSave(raw: unknown): SaveData {
       if (typeof id === 'string' && SNAKE_PALETTES.some((p) => p.id === id)) unlocked.add(id);
     }
   }
-  // Skins earned by score are always unlocked.
+  // Skins earned by score are always unlocked. Special face skins are not.
   const bestScore = Math.floor(finiteNumber(r.bestScore, 0));
-  for (const p of SNAKE_PALETTES) if (p.unlockScore <= bestScore) unlocked.add(p.id);
+  for (const p of SNAKE_PALETTES) if (!p.unlockName && p.unlockScore <= bestScore) unlocked.add(p.id);
 
   let selectedSkin = typeof r.selectedSkin === 'string' ? r.selectedSkin : d.selectedSkin;
   if (!unlocked.has(selectedSkin)) selectedSkin = d.selectedSkin;
@@ -250,6 +251,20 @@ export class SaveManager {
     return true;
   }
 
+  /**
+   * Unlock a special face skin with its secret name. Case and outer spaces
+   * do not matter. On success the skin is saved and selected.
+   */
+  unlockSpecialSkin(id: string, name: string): boolean {
+    const palette = SNAKE_PALETTES.find((p) => p.id === id);
+    if (!palette || !palette.unlockName) return false;
+    if (name.trim().toLowerCase() !== palette.unlockName) return false;
+    if (!this.data.unlockedSkins.includes(id)) this.data.unlockedSkins.push(id);
+    this.data.selectedSkin = id;
+    this.save();
+    return true;
+  }
+
   /** Record a finished match, update records and unlock skins. Returns what changed. */
   recordMatch(result: MatchRecordInput): MatchRecordOutcome {
     const d = this.data;
@@ -265,7 +280,7 @@ export class SaveManager {
     if (newLongestTime) d.longestTime = result.survivalTime;
 
     for (const p of SNAKE_PALETTES) {
-      if (p.unlockScore <= d.bestScore && !d.unlockedSkins.includes(p.id)) d.unlockedSkins.push(p.id);
+      if (!p.unlockName && p.unlockScore <= d.bestScore && !d.unlockedSkins.includes(p.id)) d.unlockedSkins.push(p.id);
     }
     const unlockedSkins = d.unlockedSkins.filter((id) => !before.has(id));
     this.save();

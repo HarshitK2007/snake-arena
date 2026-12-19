@@ -812,6 +812,35 @@ body.left-handed .boost-label {
   font-variant-numeric: tabular-nums;
 }
 
+/* Special face skins */
+.skin-btn.special {
+  width: 42px;
+  height: 42px;
+  padding: 2px;
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.skin-btn.special .skin-face {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+.skin-btn.special.locked .skin-face {
+  filter: grayscale(0.6) brightness(0.6);
+}
+
+.skin-btn.special.selected {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.7);
+}
+
+.skin-btn.special.locked::after {
+  bottom: 12px;
+}
+
 /* Skins */
 .skins {
   display: flex;
@@ -1137,6 +1166,168 @@ body.left-handed .boost-label {
   font-size: 12px;
 }
 
+/* Secret name unlock modal for special face snakes */
+.unlock-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(4, 8, 18, 0.74);
+  backdrop-filter: blur(4px);
+}
+
+.unlock-modal.hidden {
+  display: none;
+}
+
+.unlock-card {
+  position: relative;
+  width: min(320px, 88vw);
+  padding: 22px 20px 18px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #12203a, #0d1729);
+  border: 1px solid var(--panel-border);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.unlock-face {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #0b1220;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14), 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.unlock-title {
+  margin: 4px 0 0;
+  font-size: 20px;
+  letter-spacing: 0.04em;
+}
+
+.unlock-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.unlock-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.unlock-input {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--panel-border);
+  background: rgba(6, 10, 20, 0.65);
+  color: var(--text);
+  font-size: 16px;
+  text-align: center;
+  letter-spacing: 0.08em;
+  outline: none;
+}
+
+.unlock-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.2);
+}
+
+.unlock-error {
+  margin: -2px 0 0;
+  font-size: 12px;
+  color: #fca5a5;
+  font-weight: 600;
+}
+
+.unlock-error.hidden {
+  display: none;
+}
+
+.unlock-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.unlock-actions .btn {
+  width: auto;
+  flex: 1;
+  padding: 12px;
+}
+
+.unlock-card.shake {
+  animation: unlock-shake 0.36s ease;
+}
+
+.unlock-card.unlocked {
+  animation: unlock-pop 0.55s cubic-bezier(0.2, 1.4, 0.4, 1);
+  border-color: #fbbf24;
+  box-shadow: 0 0 46px rgba(251, 191, 36, 0.45), 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.unlock-modal.unlocked .unlock-face {
+  animation: unlock-spin 1.35s ease-in-out;
+}
+
+.unlock-modal.unlocked .unlock-title {
+  color: #fde68a;
+}
+
+.unlock-fx {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.unlock-fx span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 13px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: unlock-confetti 1.05s ease-out forwards;
+}
+
+@keyframes unlock-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(3px); }
+}
+
+@keyframes unlock-pop {
+  0% { transform: scale(0.92); }
+  55% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+
+@keyframes unlock-spin {
+  0% { transform: scale(1) rotate(0deg); }
+  30% { transform: scale(1.22) rotate(170deg); }
+  65% { transform: scale(1.16) rotate(340deg); }
+  100% { transform: scale(1.04) rotate(360deg); }
+}
+
+@keyframes unlock-confetti {
+  0% { transform: translate(-50%, -50%) scale(0.4) rotate(0deg); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) rotate(var(--rot)); opacity: 0; }
+}
+
 /* ------------------------------------------------------------------ */
 /* Landscape phones                                                    */
 /* ------------------------------------------------------------------ */
@@ -1222,6 +1413,15 @@ body.left-handed .boost-label {
   .skin-btn {
     width: 28px;
     height: 28px;
+  }
+
+  .skin-btn.special {
+    width: 34px;
+    height: 34px;
+  }
+
+  .skin-btn.special.locked::after {
+    bottom: 9px;
   }
 
   .small-panel {

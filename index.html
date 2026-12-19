@@ -225,6 +225,36 @@
         </section>
       </div>
 
+      <!-- Secret name unlock for special face snakes -->
+      <div id="unlock-modal" class="unlock-modal hidden" role="dialog" aria-modal="true" aria-labelledby="unlock-title">
+        <div id="unlock-card" class="unlock-card">
+          <img id="unlock-face" class="unlock-face" alt="" />
+          <h3 id="unlock-title" class="unlock-title">Unlock</h3>
+          <p id="unlock-hint" class="unlock-hint">Type the secret name to unlock this snake.</p>
+          <form id="unlock-form" class="unlock-form" autocomplete="off">
+            <input
+              id="unlock-input"
+              class="unlock-input"
+              type="text"
+              name="unlock-name"
+              placeholder="Enter name"
+              autocomplete="off"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
+              maxlength="24"
+              aria-label="Secret name"
+            />
+            <p id="unlock-error" class="unlock-error hidden" role="alert">Wrong name. Try again.</p>
+            <div class="unlock-actions">
+              <button id="unlock-cancel" class="btn ghost" type="button">Cancel</button>
+              <button id="unlock-submit" class="btn primary" type="submit">Unlock</button>
+            </div>
+          </form>
+        </div>
+        <div id="unlock-fx" class="unlock-fx" aria-hidden="true"></div>
+      </div>
+
       <div id="toast" class="toast hidden" role="status"></div>
     </div>
     <script type="module" src="/src/main.ts"></script>

@@ -154,6 +154,14 @@ export class App implements SceneHost {
       onSelectSkin: (id) => {
         if (this.save.selectSkin(id)) this.ui.refreshSaveView(this.save.get());
       },
+      onUnlockSpecialSkin: (id, name) => {
+        const ok = this.save.unlockSpecialSkin(id, name);
+        if (ok) {
+          this.ui.refreshSaveView(this.save.get());
+          this.audio.play('unlock');
+        }
+        return ok;
+      },
       onUiSound: () => {
         this.audio.unlock();
         this.audio.play('click');
@@ -348,6 +356,7 @@ export class App implements SceneHost {
         const p = sim.player;
         return {
           screen: self.ui.screen,
+          skin: self.save.get().selectedSkin,
           simState: sim.state,
           difficulty: sim.difficulty,
           score: sim.playerScore,

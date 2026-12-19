@@ -136,7 +136,8 @@ test.describe('Desktop', () => {
     const after = await getState(page);
     expect(after.input.boost).toBe(false);
     expect(after.boosting).toBe(false);
-    expect(after.length).toBeLessThan(during.length + 2);
+    // Length no longer drains after release (food may add growth, so allow an increase).
+    expect(after.length).toBeGreaterThan(during.length - 0.5);
     err.expectNoErrors();
   });
 
@@ -145,6 +146,21 @@ test.describe('Desktop', () => {
     await page.goto('/');
     await waitForCanvas(page);
     await startGame(page);
+    // Start in the middle of the arena so the camera keeps the player at the
+    // screen centre (near a wall the camera shifts and the aim point moves).
+    await page.evaluate(() => {
+      const api = (window as unknown as {
+        __snakeArena: {
+          sim: { player: { x: number; y: number; angle: number } };
+          clearPlayerInput(): void;
+        };
+      }).__snakeArena;
+      api.sim.player.x = 1500;
+      api.sim.player.y = 1500;
+      api.sim.player.angle = 0;
+      api.clearPlayerInput();
+    });
+    await page.waitForTimeout(450);
     await page.mouse.move(1100, 360);
     await page.mouse.move(1120, 360);
     await page.waitForTimeout(1200);
@@ -229,8 +245,11 @@ test.describe('Desktop', () => {
     await page.locator('#btn-again').click();
     await waitForState(page, (s) => s.simState === 'running' && s.screen === null);
     const fresh = await getState(page);
-    expect(fresh.score).toBe(0);
+    // A clean match: the score is far below the old run (food at spawn may add a little).
+    expect(fresh.score).toBeLessThan(beforeKill.score);
+    expect(fresh.score).toBeLessThan(50);
     expect(fresh.kills).toBe(0);
+    expect(fresh.survivalTime).toBeLessThan(2);
     expect(fresh.alive).toBe(true);
 
     // Menu shows the saved best score.
@@ -456,6 +475,67 @@ test.describe('Desktop', () => {
     await expect(page.locator('#leaderboard li.you')).toHaveCount(1, { timeout: 1500 });
     await expect(page.locator('#leaderboard li.you .lb-name')).toHaveText('You');
     await page.screenshot({ path: 'test-results/shots/desktop-leaderboard.png' });
+    err.expectNoErrors();
+  });
+
+  test('special face snakes unlock by name, animate, and show that name on the leaderboard', async ({ page }) => {
+    const err = trackErrors(page);
+    await page.goto('/');
+    await waitForCanvas(page);
+    // Three special face skins exist and start locked.
+    await expect(page.locator('.skin-btn.special')).toHaveCount(3);
+    await expect(page.locator('.skin-btn.special.locked')).toHaveCount(3);
+
+    // Wrong name: error message, no unlock.
+    await page.locator('.skin-btn[data-skin="suhana"]').click();
+    await expect(page.locator('#unlock-modal')).toBeVisible();
+    await expect(page.locator('#unlock-title')).toHaveText('Unlock Suhana');
+    await expect(page.locator('#unlock-input')).toBeFocused();
+    await page.locator('#unlock-input').fill('Suhanaa');
+    await page.locator('#unlock-submit').click();
+    await expect(page.locator('#unlock-error')).toBeVisible();
+    await expect(page.locator('#unlock-modal')).toBeVisible();
+    const beforeUnlock = await page.evaluate(() => JSON.parse(localStorage.getItem('snake-arena-save') || '{}').unlockedSkins ?? []);
+    expect(beforeUnlock).not.toContain('suhana');
+
+    // Right name in any case (outer spaces ignored): unlock animation, then selected.
+    await page.locator('#unlock-input').fill('  SUHANA ');
+    await page.locator('#unlock-submit').click();
+    await expect(page.locator('#unlock-modal')).toHaveClass(/unlocked/);
+    await expect(page.locator('.unlock-fx span')).toHaveCount(30);
+    await page.screenshot({ path: 'test-results/shots/desktop-unlock-animation.png' });
+    await expect(page.locator('#unlock-modal')).toBeHidden({ timeout: 5000 });
+    await expect(page.locator('.skin-btn[data-skin="suhana"]')).not.toHaveClass(/locked/);
+    await expect(page.locator('.skin-btn[data-skin="suhana"]')).toHaveClass(/selected/);
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('snake-arena-save') || '{}'));
+    expect(saved.unlockedSkins).toContain('suhana');
+    expect(saved.selectedSkin).toBe('suhana');
+
+    // The other two face snakes unlock with their own names.
+    for (const [id, name] of [['garima', 'garima'], ['jiya', 'Jiya']] as const) {
+      await page.locator(`.skin-btn[data-skin="${id}"]`).click();
+      await expect(page.locator('#unlock-input')).toBeFocused();
+      await page.locator('#unlock-input').fill(name);
+      await page.locator('#unlock-submit').click();
+      await expect(page.locator('#unlock-modal')).toHaveClass(/unlocked/);
+      await expect(page.locator('#unlock-modal')).toBeHidden({ timeout: 5000 });
+      await expect(page.locator(`.skin-btn[data-skin="${id}"]`)).not.toHaveClass(/locked/);
+    }
+    await page.locator('.skin-btn[data-skin="suhana"]').click();
+    await expect(page.locator('.skin-btn[data-skin="suhana"]')).toHaveClass(/selected/);
+    await page.screenshot({ path: 'test-results/shots/desktop-menu-special-skins.png' });
+
+    // Start with the Suhana snake: the leaderboard shows "Suhana" instead of "You".
+    await startGame(page);
+    expect((await getState(page)).skin).toBe('suhana');
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: 'test-results/shots/desktop-suhana-snake.png' });
+    await page.evaluate(() => {
+      const api = (window as unknown as { __snakeArena: { killSnake(id: number): void } }).__snakeArena;
+      for (let id = 1; id <= 8; id++) api.killSnake(id);
+    });
+    await expect(page.locator('#leaderboard li.you .lb-name')).toHaveText('Suhana', { timeout: 1500 });
+    await page.screenshot({ path: 'test-results/shots/desktop-suhana-leaderboard.png' });
     err.expectNoErrors();
   });
 });

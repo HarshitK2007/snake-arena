@@ -50,8 +50,8 @@ Status as of 2026-12-18. `[x]` = done and verified in this workspace. `[ ]` = no
 
 ## Quality
 
-- [x] Vitest: 104/104 pass (unit, integration including abilities and enemy count, AI)
-- [x] Playwright: desktop 15/15, portrait 10/10, landscape 9/9 pass
+- [x] Vitest: 105/105 pass (unit, integration including abilities and enemy count, AI)
+- [x] Playwright: desktop 16/16, portrait 10/10, landscape 9/9 pass
 - [x] Stress: 20 bots, long bodies, dense food; endurance 5 simulated minutes
 - [x] Autopilot browser play test passed
 - [x] Production build passes, tsc clean

@@ -149,6 +149,35 @@ describe('SaveManager', () => {
     expect(mgr.get().unlockedSkins).toContain('violet');
   });
 
+  it('special face skins unlock only with the right name and are never unlocked by score', () => {
+    const mem = new MemoryStorage();
+    const mgr = new SaveManager(mem);
+    // Free to unlock, but locked at the start.
+    expect(mgr.get().unlockedSkins).not.toContain('suhana');
+    expect(mgr.get().unlockedSkins).not.toContain('garima');
+    expect(mgr.get().unlockedSkins).not.toContain('jiya');
+    // A high score unlocks score skins, never the face skins.
+    const big = mgr.recordMatch({ score: 99999, maxLength: 600, survivalTime: 300, kills: 10, difficulty: 'hard' });
+    expect(big.unlockedSkins).not.toContain('suhana');
+    expect(mgr.get().unlockedSkins).not.toContain('garima');
+    expect(sanitizeSave({ bestScore: 99999 }).unlockedSkins).not.toContain('suhana');
+    // Wrong names and normal skins fail.
+    expect(mgr.unlockSpecialSkin('suhana', 'Suhanaa')).toBe(false);
+    expect(mgr.unlockSpecialSkin('suhana', '')).toBe(false);
+    expect(mgr.unlockSpecialSkin('lime', 'lime')).toBe(false);
+    expect(mgr.get().unlockedSkins).not.toContain('suhana');
+    // Case and outer spaces do not matter; the snake is selected after unlock.
+    expect(mgr.unlockSpecialSkin('suhana', '  SUHANA ')).toBe(true);
+    expect(mgr.get().selectedSkin).toBe('suhana');
+    expect(mgr.unlockSpecialSkin('garima', 'Garima')).toBe(true);
+    expect(mgr.unlockSpecialSkin('jiya', 'jIyA')).toBe(true);
+    // Saved state keeps the unlocked skins and selection.
+    mgr.selectSkin('suhana');
+    const reloaded = new SaveManager(mem);
+    expect(reloaded.get().unlockedSkins).toEqual(expect.arrayContaining(['suhana', 'garima', 'jiya']));
+    expect(reloaded.get().selectedSkin).toBe('suhana');
+  });
+
   it('falls back to memory when storage is unavailable or throws', () => {
     const throwing: StorageLike = {
       getItem() {

@@ -278,6 +278,12 @@ export interface Palette {
   accent: number;
   eye: number;
   unlockScore: number;
+  /** Special face skins: body gradient colours from head to tail. */
+  gradient?: number[];
+  /** Special face skins: face image path (in public/). */
+  face?: string;
+  /** Special face skins: secret name (lowercase) that unlocks the skin. */
+  unlockName?: string;
 }
 
 /** Snake color options. The first entries are available from the start. */
@@ -288,6 +294,19 @@ export const SNAKE_PALETTES: Palette[] = [
   { id: 'coral', name: 'Coral', body: 0xfb7185, bodyDark: 0xf43f5e, head: 0xfda4af, accent: 0x881337, eye: 0xffffff, unlockScore: 800 },
   { id: 'violet', name: 'Violet', body: 0xa78bfa, bodyDark: 0x8b5cf6, head: 0xc4b5fd, accent: 0x4c1d95, eye: 0xffffff, unlockScore: 2000 },
   { id: 'ember', name: 'Ember', body: 0xf97316, bodyDark: 0xea580c, head: 0xfdba74, accent: 0x7c2d12, eye: 0xffffff, unlockScore: 4000 },
+  // Special face snakes: free to unlock, but only with the right name.
+  {
+    id: 'suhana', name: 'Suhana', body: 0xe0a06a, bodyDark: 0x7a4a2c, head: 0xf2c08b, accent: 0x3b2418, eye: 0xffffff, unlockScore: 0,
+    gradient: [0xf2c08b, 0xd9975f, 0x7a4a2c], face: './faces/suhana.png', unlockName: 'suhana',
+  },
+  {
+    id: 'garima', name: 'Garima', body: 0xd99a6c, bodyDark: 0x6b422a, head: 0xf3c9a3, accent: 0x4a2c1d, eye: 0xffffff, unlockScore: 0,
+    gradient: [0xf3c9a3, 0xd4976a, 0x4a2c1d], face: './faces/garima.png', unlockName: 'garima',
+  },
+  {
+    id: 'jiya', name: 'Jiya', body: 0xc79a6b, bodyDark: 0x3e5c3a, head: 0xe8c39e, accent: 0x2f4a2b, eye: 0xffffff, unlockScore: 0,
+    gradient: [0xe8c39e, 0xc79a6b, 0x3e5c3a], face: './faces/jiya.png', unlockName: 'jiya',
+  },
 ];
 
 /** Bot body colors (distinct from the default player palettes). */
