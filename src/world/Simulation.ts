@@ -281,10 +281,12 @@ export class Simulation implements AISensor {
       this.snakeMap.set(id, snake);
     }
 
-    // --- Secretly give 2x growth power to a random 2-4 bots for the whole match ---
-    // At most 4 snakes may hold this power at any time.
-    const powerCount = Math.min(4, Math.min(count, 2 + Math.floor(this.rng.next() * 3)));
-    const powerIndices = this.rng.shuffle(Array.from({ length: count }, (_, i) => i));
+        // --- Secretly give 2x growth power to a random 2-4 bots for the whole match ---
+    // At most 4 snakes may hold this power at any time. Use a separate RNG so
+    // match simulation randomness stays the same.
+    const powerRng = new Rng((this.matchSeed ^ 0x53c0ffee) >>> 0);
+    const powerCount = Math.min(4, Math.min(count, 2 + Math.floor(powerRng.next() * 3)));
+    const powerIndices = powerRng.shuffle(Array.from({ length: count }, (_, i) => i));
     for (let i = 0; i < powerCount; i++) {
       const slot = this.slots[powerIndices[i]];
       if (slot) slot.snake.secretPower = true;
@@ -856,11 +858,11 @@ export class Simulation implements AISensor {
       }
     }
 
-    // 3. Head vs body (including own body beyond the safe neck distance).
+        // 3. Head vs body (including own body beyond the safe neck distance).
     const selfSafe = cfg.snake.selfCollisionSafeDistance;
     for (const s of this.snakes) {
       if (!s.alive || this.deadIds.has(s.id)) continue;
-      const r = s.collisionRadius;
+            const r = s.collisionRadius;
       const raw = this.bodyHash.query(s.x, s.y, r + TAIL_RADIUS_MAX + 4, this.circleQueryRaw);
       for (let i = 0; i < raw.length; i++) {
         const c = raw[i];
