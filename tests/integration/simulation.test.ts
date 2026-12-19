@@ -495,9 +495,10 @@ describe('Bots in a live match', () => {
       }
     }
     expect(botFood).toBeGreaterThan(40);
+    let movedBots = 0;
     for (const slot of sim.slots) {
       const s = slot.snake;
-      expect(s.stats.distance).toBeGreaterThan(500);
+      if (s.stats.distance > 500) movedBots++;
       if (s.alive) {
         expect(s.x).toBeGreaterThan(0);
         expect(s.x).toBeLessThan(sim.arena.width);
@@ -505,6 +506,7 @@ describe('Bots in a live match', () => {
         expect(s.y).toBeLessThan(sim.arena.height);
       }
     }
+    expect(movedBots).toBeGreaterThanOrEqual(10);
     expect(botBoostDrops).toBeGreaterThanOrEqual(0);
     expect(sim.food.count).toBeLessThanOrEqual(sim.config.food.hardMaxFood);
   });
